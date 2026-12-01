@@ -47,6 +47,7 @@ else:
 if hexagone:
     chs = ['10','11', '12', '13', '16', '18']
     ref_chs = ['17']
+    aeg_ch = ['71']
     #TODO mapping
     ch_name = ref_chs
     #ch_name = ['27', '46', '47', '29', '16', '15']

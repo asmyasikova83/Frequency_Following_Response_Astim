@@ -557,7 +557,6 @@ def epochs_to_pdf(epochs, fname,
 
     print(f'Saved {n_ep} epoch(s) on {n_ep} pages -> {fname_pdf}')
 
-
 def extract_n_events(events, event_dict, label, n, random_selection=True):
     """
     Derives n epochs with label=label
@@ -801,7 +800,10 @@ def grand_average_to_pdf(evoked, fname,
 def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
                      tmin, tmax, export):
 
-    raw_to_epo, events, event_dict, eeg_registration = import_raw(fname, tmin, ftype)
+    if cfg.hexagone:
+        raw_to_epo, raw_aeg, events, event_dict, eeg_registration = import_raw(fname, tmin, ftype)
+    else:
+        raw_to_epo, _, events, event_dict, eeg_registration= import_raw(fname, tmin, ftype)
 
     # Preprocessing 2: Epoching with baseline
     available_6low, available_7low, adjusted_events_6low, adjusted_events_7low, sorted_events = select_events(n_6low, n_7low, label_6, label_7, events, event_dict)
@@ -881,7 +883,10 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
         make_save_epochs_bad_annotations(epochs_to_save, drop_union, cfg.fname_edf)
         epochs_to_pdf(epochs_to_save, cfg.fname_edf)
 
-    return epochs_fin, [], events, event_dict, eeg_registration
+    if cfg.hexagone:
+        return epochs_fin, raw_aeg, [], events, event_dict, eeg_registration
+    else:
+        return epochs_fin, [], [], events, event_dict, eeg_registration
 
 def import_fif(fname, tmin):
     """
@@ -892,6 +897,7 @@ def import_fif(fname, tmin):
     raw = mne.io.read_raw_fif(fname)
     raw.load_data()
     if cfg.hexagone:
+        raw_aeg = raw.copy().pick([-1])
         raw_ref = raw.copy().pick_channels(cfg.ref_chs)
         raw_ch = raw.copy().pick_channels(cfg.chs)
         raw_ch_data = butter_bandpass_filter(raw_ch.get_data())
@@ -910,8 +916,8 @@ def import_fif(fname, tmin):
         cfg.operation = operation
         cfg.fname_edf = Path(f'{pfname.stem}_{operation}.edf')
         save_edf(cfg.fname_edf, raw_selected, tmin)
-        print(f'---Done exporting to edf {cfg.operation}')
-    return raw, raw_selected
+
+    return raw, raw_selected, raw_aeg
 
 def import_raw(fname, tmin, ftype):
     """
@@ -920,7 +926,7 @@ def import_raw(fname, tmin, ftype):
     if cfg.hexagone:
         if ftype == '.fif':
             assert cfg.hexagone == 1, f"Режим hexagone не активирован, но пытаются загрузить данные для гексагона. Текущее значение: {cfg.hexagone}"
-            raw, raw_selected = import_fif(fname, tmin)
+            raw, raw_selected, raw_aeg = import_fif(fname, tmin)
         else:
             assert ftype == '.bdf'
             if cfg.dummy:
@@ -965,7 +971,10 @@ def import_raw(fname, tmin, ftype):
     eeg_registration = creation_time.strftime('%Y-%m-%d %H:%M')
     events, event_dict = mne.events_from_annotations(raw)
 
-    return raw_selected, events, event_dict, eeg_registration
+    if cfg.hexagone:
+        return raw_selected, raw_aeg, events, event_dict, eeg_registration
+    else:
+        return raw_selected, [], events, event_dict, eeg_registration
 
 def load_raw_bdf(base_path):
     """
@@ -1267,7 +1276,7 @@ def plot_GA(grand_avg, to_GA, ax, ts, tmin):
         ax.set_yticks([-0.05, 0.05])
 
     ax.tick_params(axis='both', which='major', labelsize=10)
-    ax.set_xlabel('Time, ms', loc='left', fontsize=10)
+    ax.set_xlabel('ms', loc='left', fontsize=10)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d}'))
     ax.grid(True, alpha=0.3)
 
@@ -1275,10 +1284,9 @@ def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, paddi
     """
     Plot Spectral Amplitude of the FFR
     """
-    trimmed_ga = trim_ga(grand_average.get_data(), 0)
+    trimmed_ga = trim_ga(grand_average.get_data(), tmin = 0)
 
     to_GA = True
-    #ga_data_padded = zero_padding(grand_average.get_data(), to_GA, padding_factor)
     ga_data_padded = zero_padding(trimmed_ga, to_GA, padding_factor)
     evoked = mne.EvokedArray(
         data=ga_data_padded,
@@ -1301,21 +1309,71 @@ def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, paddi
 
     # Compute Spectral Amplitude
     # Convert PSD into Spectral Amplitude
-    data_psd = psd.get_data()  # V²/Hz
 
-    data_amplitude = np.sqrt(data_psd).flatten() * 1e6  # muV/√Hz
-    freqs_data = psd.freqs
+    #data_psd = psd.get_data()  # V²/Hz
+    #data_amplitude = np.sqrt(data_psd).flatten() * 1e6  # muV/√Hz
+
+    psds, freqs = psd.get_data(return_freqs=True)
+    psd_mean = psds.mean(axis=(0))
+
+    # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
+    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
 
     # Plot Spectral Amplitude
-    data_slice = data_amplitude
-    freq_slice = freqs_data
+    data_slice = spec_amp.reshape(1, -1)
+    freq_slice = freqs
 
     if plot:
         if spectra_corr:
-            ax.plot(freq_slice, data_slice, 'b-', linewidth=1.5)
-            ax.set_ylabel('muV/√Hz', fontsize=8, labelpad=1)
-        y_max = data_slice.max()
-        _, _ = plot_spectra_with_freq_vals(ax, spectra_corr, y_max, freq_slice, data_slice)
+            peaks, _ = find_peaks(
+                spec_amp,
+                prominence=0.05 * np.max(spec_amp),
+                distance=10,
+            )
+            ax.plot(freqs, spec_amp, color='b', lw=2.0)
+            ax.plot(freqs[peaks], spec_amp[peaks], 'bo', markersize=4, zorder=5)
+
+            y_max = float(np.nanmax(data_slice))
+            y_top = y_max * 1.15  # небольшой запас сверху, чтобы подписи не упирались в верхнюю рамку
+
+            if len(peaks) > 0:
+                # Единый уровень по Y для всех подписей — уровень максимального пика
+                label_y = float(np.max(spec_amp[peaks]))
+
+                for idx in peaks:
+                    freq_val = freqs[idx]
+
+                    # Вертикальный пунктир от уровня максимального пика до оси X (y = 0)
+                    ax.plot(
+                        [freq_val, freq_val],
+                        [0, label_y],
+                        color='blue',
+                        linestyle='--',
+                        lw=0.8,
+                        alpha=0.8,
+                        zorder=3,
+                    )
+
+                    # Подпись частоты на одном горизонтальном уровне (label_y)
+                    ax.annotate(
+                        f'{freq_val:.1f}',
+                        xy=(freq_val, label_y),
+                        xytext=(0, 4),
+                        textcoords='offset points',
+                        ha='center',
+                        va='bottom',
+                        fontsize=6,
+                        fontweight='bold',
+                        color='blue',
+                    )
+
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
+            ax.tick_params(axis='x', labelsize=8)
+            ax.grid(True, linestyle=':', alpha=0.6)
+            ax.set_ylabel('uV/√Hz')
+            ax.set_ylim(0, y_top)
+            label_val = round(y_top, 3)
+            ax.set_yticks([0, label_val])
 
     return data_slice, freq_slice
 
@@ -1420,7 +1478,7 @@ def plot_stim(stimulus, ax, tmin, tmax, ts):
     ax.set_yticks([])
     ax.set_ylabel('')
     ax.tick_params(axis='both', which='major', labelsize=10)
-    ax.set_xlabel('Time, ms', loc='left', fontsize=10)
+    ax.set_xlabel('ms', loc='left', fontsize=10)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d}'))
 
     return data_stim_padded
@@ -1488,6 +1546,106 @@ def plot_stim_PSD(ax, base_path, spectra_corr, stimulus, sinus_tone, frequencies
         return data_amplitude, freqs_data, freqs_stim_to_corr
     else:
         return data_amplitude, freqs_data, []
+
+def plot_stim_PSD_AEG(ax, raw, events, event_dict, plot):
+    """
+    Plot Spectral Amplitude of the stimulus
+    """
+    raw_aeg = raw.copy().pick(cfg.aeg_ch)
+
+    event_6_id = event_dict[cfg.LABEL_6_FIF]
+    event_7_id = event_dict[cfg.LABEL_7_FIF]
+
+    target_event_id = {
+    cfg.LABEL_6_FIF: event_6_id,
+    cfg.LABEL_7_FIF: event_7_id,
+    }
+
+    epochs = mne.Epochs(
+        raw_aeg,
+        events=events,
+        event_id=target_event_id,
+        tmin=cfg.tmin / 1000,
+        tmax=cfg.tmax / 1000,
+        baseline=None,
+        preload=True,
+    )
+
+    spectrum = epochs.compute_psd(
+        method='welch',
+        fmin=cfg.fmin,
+        fmax=cfg.fmax,
+        n_fft=cfg.n_fft,
+        n_per_seg=cfg.n_per_seg,
+        n_overlap=cfg.n_overlap,
+        verbose=False
+    )
+
+    psds, freqs = spectrum.get_data(return_freqs=True)
+    psd_mean = psds.mean(axis= (0, 1))
+
+    # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
+    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
+
+    max_amp = np.max(spec_amp)
+
+    if max_amp > 0:
+        spec_amp = spec_amp / max_amp
+
+    if plot:
+        peaks, _ = find_peaks(
+            spec_amp,
+            prominence=0.05 * np.max(spec_amp),
+            distance=10,
+        )
+        ax.plot(freqs, spec_amp, color='green', lw=2.0)
+        ax.plot(freqs[peaks], spec_amp[peaks], 'go', markersize=4, zorder=5)
+
+        y_max = float(np.nanmax(spec_amp))
+        y_top = y_max * 1.25
+
+        if len(peaks) > 0:
+            # Единый уровень по Y для всех подписей — уровень максимального пика
+            label_y = float(np.max(spec_amp[peaks]))
+
+            for idx in peaks:
+                freq_val = freqs[idx]
+
+                # Вертикальный пунктир от уровня максимального пика до оси X (y = 0)
+                ax.plot(
+                    [freq_val, freq_val],
+                    [0, label_y],
+                    color='green',
+                    linestyle='--',
+                    lw=0.8,
+                    alpha=0.8,
+                    zorder=3,
+                )
+
+                # Подпись частоты на одном горизонтальном уровне (label_y)
+                ax.annotate(
+                    f'{freq_val:.1f}',
+                    xy=(freq_val, label_y),
+                    xytext=(0, 4),
+                    textcoords='offset points',
+                    ha='center',
+                    va='bottom',
+                    fontsize=6,
+                    fontweight='bold',
+                    color='green',
+                )
+
+        ax.set_title('Stimulus spectra', fontsize=12)
+        ax.set_xlabel('')
+        ax.set_yticks([])
+        ax.set_ylabel('')
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
+        ax.tick_params(axis='x', labelsize=8)
+        ax.grid(True, linestyle=':', alpha=0.6)
+        plt.tight_layout()
+        plt.show()
+
+    return spec_amp, freqs
 
 def plot_waveform_correlation(ax, r, p_val, N):
     """
@@ -1563,7 +1721,12 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
                       padding_factor):
 
     # Preprocessing 1: Import Raw
-    epochs, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype, ch_name,
+    if cfg.hexagone:
+        epochs, raw_aeg, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype, ch_name,
+                                                                                 n_6low, n_7low, label_6, label_7,
+                                                                                 tmin, tmax, export=1)
+    else:
+        epochs, _, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype, ch_name,
                                                                                  n_6low, n_7low, label_6, label_7,
                                                                                  tmin, tmax, export=1)
     sampl_freq_stim, stimulus = wavfile.read(fname_stim)
@@ -1580,9 +1743,14 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     ax2 = axes[0, 1]
     sin_tone = False
     spectra_corr = 1
+
     plot = 1
-    _, _, _ = plot_stim_PSD(ax2, base_path, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+    if cfg.hexagone:
+        _, _ = plot_stim_PSD_AEG(ax2, raw_aeg, events, event_dict, plot)
+    else:
+        _, _, _ = plot_stim_PSD(ax2, base_path, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
                                                             padding_factor, plot)
+
     ax2.set_title(f'Stimulus spectra ', fontsize=12)
 
     # 2d row, 1st col — Grand Average FFR
@@ -1592,7 +1760,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     to_GA = False
     plot_GA(grand_average, to_GA, ax3, ts, tmin)
-    ax3.set_title(f'FFR averaged {ch_name}', fontsize=12)
+    ax3.set_title(f'FFR averaged ref {ch_name}', fontsize=12)
 
     # 2d row, 2d col — Spectral Amplitude FFR + Noise
     ax4 = axes[1, 1]
@@ -1607,12 +1775,22 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     averages = np.arange(cfg.start, N, step)
 
     if cfg.mse:
-        psds_stim, _, _ = plot_stim_PSD(ax2, cfg.base_path, 0, stimulus_corr, sin_tone, [], 500, 1500,
+        if cfg.hexagone:
+            psds_stim, _ = plot_stim_PSD_AEG(ax2, raw_aeg, events, event_dict, plot=0)
+        else:
+            psds_stim, _, _ = plot_stim_PSD(ax2, cfg.base_path, 0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
                                                     32, plot=0)
 
     for n in averages:
         n_6low_, n_7low_ = [n // 2], [n // 2]
-        epochs, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype,
+        if cfg.hexagone:
+            epochs, raw_aeg, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype,
+                                                                                     ch_name,
+                                                                                     n_6low_, n_7low_,
+                                                                                     label_6, label_7,
+                                                                                     tmin, tmax, export=0)
+        else:
+            epochs, _, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype,
                                                                                      ch_name,
                                                                                      n_6low_, n_7low_,
                                                                                      label_6, label_7,
@@ -1621,7 +1799,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         r, p_val = waveform_correlation(stimulus_corr, grand_average, n, tmin, tmax)
         plot_waveform_correlation(ax5, r, p_val, n)
         if cfg.mse:
-            psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.base_path, 0, grand_average, cfg.mse_fmin, cfg.mse_fmax, 32, tmin, plot=0)
+            psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.base_path, 0, grand_average, cfg.fmin, cfg.fmax, 32, tmin, plot=0)
             mse = compute_mse(psds_ffr, psds_stim)
             plot_mse(ax6, mse, n)
         else:
@@ -1632,10 +1810,9 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         ax6.set_title(f'MSE', fontsize=12)
     else:
         ax6.set_title(f'Signal to Noise Ratio', fontsize=12)
-    plt.subplots_adjust(hspace=0.7, top=0.93, bottom=0.07)
+    plt.subplots_adjust(hspace=1.0, top=0.94, bottom=0.06)
 
     return bad_indices, events, event_dict, len(epochs_ffr), eeg_registration
-
 
 def save_edf(fname, container, tmin):
     """

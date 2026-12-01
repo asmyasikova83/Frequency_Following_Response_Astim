@@ -111,12 +111,15 @@ def main():
     cfg.fmax = args.fmax
     cfg.order = args.order
 
+    cfg.tmin = args.tmin
+    cfg.tmax = args.tmax
+
     n_6low = [args.N // 2]
     n_7low = [args.N // 2]
     cfg.base_path = base_path
     cfg.N = args.N
 
-    fig, axes = plt.subplots(3, 2, figsize=(6, 8))
+    fig, axes = plt.subplots(3, 2, figsize=(6, 10))
 
     bad_indices, events, event_dict, n_epochs_clean, eeg_registration = process_plot_filt(
         axes, args.N, fname_stim, fpath_data, ftype, ch_name, base_path, n_6low, n_7low,
