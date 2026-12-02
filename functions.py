@@ -291,7 +291,7 @@ def create_multiple_sin_wav(
     if plot_stim_psd:
         fig, axes = plt.subplots(1, 1, figsize=(8, 6))
         spectra_corr = 0
-        plot_stim_PSD(axes, cfg.base_path,  spectra_corr, sinus, sin_tone, frequencies, fmin=min(frequencies), fmax=max(frequencies), padding_factor=32, plot=1)
+        plot_stim_PSD(axes, cfg.base_path,  spectra_corr, sinus, sin_tone, frequencies, fmin=min(frequencies), fmax=max(frequencies), padding_factor=32, plot=1, save_spectra=0)
 
     # Make full signal: stimulus + pause + inv stimulus + pause , N reps
     full_signal = make_full_signal(inter_stimulus_interval, sinus, inv_sinus, sin_tone, add_inv, num_repetitions, sample_rate, cfg.percent_var_pause)
@@ -324,7 +324,7 @@ def create_repeated_da_syllable_wav(
         sin_tone = True
         fig, axes = plt.subplots(1, 1, figsize=(8, 6))
         spectra_corr = 0
-        plot_stim_PSD(axes, cfg.base_path,  spectra_corr, syllable, sin_tone, frequencies, fmin=min(frequencies), fmax=max(frequencies), padding_factor=32, plot=1)
+        plot_stim_PSD(axes, cfg.base_path,  spectra_corr, syllable, sin_tone, frequencies, fmin=min(frequencies), fmax=max(frequencies), padding_factor=32, plot=1, save_apectra=0)
     sin_tone = False
     # Make a full stimulation: stimulus + pause + inv stimulus + pause , N repetitions
     ramp_window, t_stim = make_ramp_window(len(syllable) / sample_rate * 1000, sample_rate, rate=0.1, growth_rate=3.0)
@@ -1280,7 +1280,7 @@ def plot_GA(grand_avg, to_GA, ax, ts, tmin):
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d}'))
     ax.grid(True, alpha=0.3)
 
-def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, padding_factor, tmin, plot):
+def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_factor, plot, save_spectra):
     """
     Plot Spectral Amplitude of the FFR
     """
@@ -1334,16 +1334,14 @@ def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, paddi
             ax.plot(freqs[peaks], spec_amp[peaks], 'bo', markersize=4, zorder=5)
 
             y_max = float(np.nanmax(data_slice))
-            y_top = y_max * 1.15  # небольшой запас сверху, чтобы подписи не упирались в верхнюю рамку
+            y_top = y_max * 1.1
 
             if len(peaks) > 0:
-                # Единый уровень по Y для всех подписей — уровень максимального пика
                 label_y = float(np.max(spec_amp[peaks]))
 
                 for idx in peaks:
                     freq_val = freqs[idx]
 
-                    # Вертикальный пунктир от уровня максимального пика до оси X (y = 0)
                     ax.plot(
                         [freq_val, freq_val],
                         [0, label_y],
@@ -1354,14 +1352,13 @@ def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, paddi
                         zorder=3,
                     )
 
-                    # Подпись частоты на одном горизонтальном уровне (label_y)
                     ax.annotate(
-                        f'{freq_val:.1f}',
+                        f'{int(freq_val)}',
                         xy=(freq_val, label_y),
                         xytext=(0, 4),
                         textcoords='offset points',
                         ha='center',
-                        va='bottom',
+                        va='top',
                         fontsize=6,
                         fontweight='bold',
                         color='blue',
@@ -1374,6 +1371,8 @@ def plot_noise_PSD(ax, base_path, spectra_corr, grand_average, fmin, fmax, paddi
             ax.set_ylim(0, y_top)
             label_val = round(y_top, 3)
             ax.set_yticks([0, label_val])
+    if save_spectra:
+        save_spectra_to_pdf(ax, fname, suffix= 'FFR', dpi=300)
 
     return data_slice, freq_slice
 
@@ -1483,7 +1482,7 @@ def plot_stim(stimulus, ax, tmin, tmax, ts):
 
     return data_stim_padded
 
-def plot_stim_PSD(ax, base_path, spectra_corr, stimulus, sinus_tone, frequencies, fmin, fmax, padding_factor, plot):
+def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fmin, fmax, padding_factor, plot, save_spectra):
     """
     Plot Spectral Amplitude of the stimulus
     """
@@ -1515,7 +1514,7 @@ def plot_stim_PSD(ax, base_path, spectra_corr, stimulus, sinus_tone, frequencies
 
     data_psd = psd.get_data()
     data_amplitude = np.sqrt(data_psd).flatten()
-    freqs_data = psd.freqs
+    freqs_data = round(psd.freqs)
 
     y_max = data_amplitude.max()
     y_top = y_max * 1.50  # 50%
@@ -1540,6 +1539,9 @@ def plot_stim_PSD(ax, base_path, spectra_corr, stimulus, sinus_tone, frequencies
 
             return []
 
+    if save_spectra:
+        save_spectra_to_pdf(ax, fname, suffix= 'STIM_WAV', dpi=300)
+
     if not cfg.dummy:
         amps_stim_to_corr, freqs_stim_to_corr = plot_spectra_with_freq_vals(ax, spectra_corr, y_top,  freqs_data, data_amplitude)
         ax.set_yticks([])
@@ -1547,7 +1549,7 @@ def plot_stim_PSD(ax, base_path, spectra_corr, stimulus, sinus_tone, frequencies
     else:
         return data_amplitude, freqs_data, []
 
-def plot_stim_PSD_AEG(ax, raw, events, event_dict, plot):
+def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
     """
     Plot Spectral Amplitude of the stimulus
     """
@@ -1624,12 +1626,12 @@ def plot_stim_PSD_AEG(ax, raw, events, event_dict, plot):
 
                 # Подпись частоты на одном горизонтальном уровне (label_y)
                 ax.annotate(
-                    f'{freq_val:.1f}',
+                    f'{int(freq_val)}',
                     xy=(freq_val, label_y),
                     xytext=(0, 4),
                     textcoords='offset points',
                     ha='center',
-                    va='bottom',
+                    va='top',
                     fontsize=6,
                     fontweight='bold',
                     color='green',
@@ -1643,7 +1645,9 @@ def plot_stim_PSD_AEG(ax, raw, events, event_dict, plot):
         ax.tick_params(axis='x', labelsize=8)
         ax.grid(True, linestyle=':', alpha=0.6)
         plt.tight_layout()
-        plt.show()
+
+    if save_spectra:
+        save_spectra_to_pdf(ax, fname, suffix= 'STIM_AEG', dpi=300)
 
     return spec_amp, freqs
 
@@ -1746,10 +1750,10 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     plot = 1
     if cfg.hexagone:
-        _, _ = plot_stim_PSD_AEG(ax2, raw_aeg, events, event_dict, plot)
+        _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
     else:
-        _, _, _ = plot_stim_PSD(ax2, base_path, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
-                                                            padding_factor, plot)
+        _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+                                                            padding_factor, plot, save_spectra=1)
 
     ax2.set_title(f'Stimulus spectra ', fontsize=12)
 
@@ -1765,7 +1769,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     # 2d row, 2d col — Spectral Amplitude FFR + Noise
     ax4 = axes[1, 1]
     spectra_corr = 1
-    _, _ = plot_noise_PSD(ax4, base_path, spectra_corr, grand_average, cfg.fmin, cfg.fmax, padding_factor, tmin, plot)
+    _, _ = plot_noise_PSD(ax4, cfg.fname_edf, spectra_corr, grand_average, cfg.fmin, cfg.fmax, padding_factor, plot, save_spectra=1)
     ax4.set_title(f'FFR Spectra', fontsize=12)
 
     ax5 = axes[2, 0]
@@ -1776,10 +1780,10 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     if cfg.mse:
         if cfg.hexagone:
-            psds_stim, _ = plot_stim_PSD_AEG(ax2, raw_aeg, events, event_dict, plot=0)
+            psds_stim, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot=0, save_spectra=0)
         else:
-            psds_stim, _, _ = plot_stim_PSD(ax2, cfg.base_path, 0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
-                                                    32, plot=0)
+            psds_stim, _, _ = plot_stim_PSD(ax2, cfg.fname_edf,  0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+                                                    32, plot=0, save_spectra=0)
 
     for n in averages:
         n_6low_, n_7low_ = [n // 2], [n // 2]
@@ -1799,7 +1803,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         r, p_val = waveform_correlation(stimulus_corr, grand_average, n, tmin, tmax)
         plot_waveform_correlation(ax5, r, p_val, n)
         if cfg.mse:
-            psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.base_path, 0, grand_average, cfg.fmin, cfg.fmax, 32, tmin, plot=0)
+            psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.fname_edf,0, grand_average, cfg.fmin, cfg.fmax, 32, plot=0, save_spectra=0)
             mse = compute_mse(psds_ffr, psds_stim)
             plot_mse(ax6, mse, n)
         else:
@@ -1993,7 +1997,7 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
         ]
     }
 
-    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_N{N}_{ch_name}_{cfg.operation}.pdf'
+    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_N{N}_hex_{cfg.hexagone}_{ch_name}_{cfg.operation}.pdf'
     output_path = os.path.join(output_dir, output_filename)
 
     temp_table_pdf = os.path.join(output_dir, "temp_table_page.pdf")
@@ -2179,6 +2183,60 @@ def show_progress(steps, delay, width=20):
         print('.', end='', flush=True)
         time.sleep(delay)
     print('Done!')
+
+def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
+    """
+    Copies the already drawn plot (lines, peaks, dashed lines, frequency labels)
+    from the ax subplot and saves it to a PDF half the size of an A4 page (210 x 148.5 mm).
+    """
+    stem = Path(fname).stem
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem.split('_', 6)[-1]
+    fname_pdf = Path(cfg.output_dir) / f"{tail}_spectra_{suffix}_{cfg.fmin}Hz_{cfg.fmax}Hz.pdf"
+    fname_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+    # Half of A4 (width 210 mm, height 148.5 mm)
+    fig_half_a4, ax_pdf = plt.subplots(figsize=(210.0 / 25.4, 148.5 / 25.4), dpi=dpi)
+
+    for line in ax.get_lines():
+        ax_pdf.plot(
+            line.get_xdata(),
+            line.get_ydata(),
+            color=line.get_color(),
+            linestyle=line.get_linestyle(),
+            linewidth=line.get_linewidth(),
+            marker=line.get_marker(),
+            markersize=line.get_markersize() * 1.3,
+            alpha=line.get_alpha(),
+            zorder=line.get_zorder(),
+        )
+
+    for txt in ax.texts:
+        ax_pdf.annotate(
+            txt.get_text(),
+            xy=txt.xy,
+            xytext=(0, 4),
+            textcoords='offset points',
+            ha='center',
+            va='bottom',
+            fontsize=9,
+            fontweight='bold',
+            color=txt.get_color(),
+        )
+
+    ax_pdf.set_xlim(ax.get_xlim())
+    ax_pdf.set_ylim(ax.get_ylim())
+    ax_pdf.set_yticks(ax.get_yticks())
+    ax_pdf.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
+    ax_pdf.tick_params(axis='both', labelsize=10)
+    ax_pdf.set_ylabel(ax.get_ylabel(), fontsize=11)
+    ax_pdf.set_title(f"{tail} ({suffix})", fontsize=12, pad=10)
+    ax_pdf.grid(True, linestyle=':', alpha=0.6)
+
+    fig_half_a4.tight_layout()
+    fig_half_a4.savefig(fname_pdf, format='pdf', dpi=dpi)
+    plt.close(fig_half_a4)
+    print(f'Saved Spectra -> {fname_pdf}')
+
 
 def spectral_correlation_ssd(ffr_epochs, stim_epochs, amp_stim, amp_ffr, freq_ffr, freq_stim_to_corr):
     """
