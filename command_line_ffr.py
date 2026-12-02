@@ -119,7 +119,16 @@ def main():
     cfg.base_path = base_path
     cfg.N = args.N
 
-    fig, axes = plt.subplots(3, 2, figsize=(6, 10))
+    fig, axes = plt.subplots(
+        3, 2,
+        figsize=(6, 12),  # увеличили общую высоту, чтобы вместить большие зазоры
+        gridspec_kw={
+            'hspace': 0.45,  # вертикальный отступ между рядами (увеличьте до 1.0–1.2 при необходимости)
+            'wspace': 0.30,  # горизонтальный отступ между колонками
+            'top': 0.94,
+            'bottom': 0.06,
+        }
+    )
 
     bad_indices, events, event_dict, n_epochs_clean, eeg_registration = process_plot_filt(
         axes, args.N, fname_stim, fpath_data, ftype, ch_name, base_path, n_6low, n_7low,

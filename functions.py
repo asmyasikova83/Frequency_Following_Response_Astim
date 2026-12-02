@@ -1253,18 +1253,12 @@ def plot_GA(grand_avg, to_GA, ax, ts, tmin):
         verbose=None
     )
     # Remove text with 'Nave' (или 'N$_{\mathrm{ave}}$')
-    for txt in ax.texts[:]:  # копия списка, чтобы безопасно удалять
+    for txt in ax.texts[:]:
         if 'Nave' in txt.get_text() or 'N$_{\\mathrm{ave}}' in txt.get_text():
             txt.remove()
-    #ax.axvline(x=0, color='red', linestyle='--', linewidth=2, alpha=0.8)
-    #ax.axvline(x=ts, color='red', linestyle='--', linewidth=2, alpha=0.8)
-    # ==========================================
-    # Autoresize of Y axis
-    # ==========================================
 
     data = grand_avg.get_data()
     max_val = np.max(np.abs(data))
-    # max_val = 0.5
     # Keep the graph away from the edges
     y_limit = max_val * 1.5 * 1e6
     ax.set_ylim(-y_limit, y_limit)
@@ -1275,9 +1269,10 @@ def plot_GA(grand_avg, to_GA, ax, ts, tmin):
         ax.set_ylim(-0.05, 0.05)
         ax.set_yticks([-0.05, 0.05])
 
-    ax.tick_params(axis='both', which='major', labelsize=10)
-    ax.set_xlabel('ms', loc='left', fontsize=10)
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d}'))
+    ax.set_xlabel('')
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d} ms'))
+    ax.tick_params(axis='x', labelsize=8)
+    ax.tick_params(axis='y', which='major', labelsize=10)
     ax.grid(True, alpha=0.3)
 
 def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_factor, plot, save_spectra):
@@ -1334,10 +1329,11 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
             ax.plot(freqs[peaks], spec_amp[peaks], 'bo', markersize=4, zorder=5)
 
             y_max = float(np.nanmax(data_slice))
-            y_top = y_max * 1.1
+            y_top = y_max * 1.25  # увеличенный запас сверху под высокие подписи
 
             if len(peaks) > 0:
-                label_y = float(np.max(spec_amp[peaks]))
+                # Поднимаем линию подписей на 5% выше максимального пика
+                label_y = float(np.max(spec_amp[peaks])) * 1.1
 
                 for idx in peaks:
                     freq_val = freqs[idx]
@@ -1355,10 +1351,10 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
                     ax.annotate(
                         f'{int(freq_val)}',
                         xy=(freq_val, label_y),
-                        xytext=(0, 4),
+                        xytext=(0, 6),
                         textcoords='offset points',
                         ha='center',
-                        va='top',
+                        va='bottom',
                         fontsize=6,
                         fontweight='bold',
                         color='blue',
@@ -1471,14 +1467,13 @@ def plot_stim(stimulus, ax, tmin, tmax, ts):
     times_stim = np.linspace(tmin, tmax, n_points, endpoint=False)
 
     ax.plot(times_stim, data_stim_padded, color='green', linewidth=1.5, )
-    #ax.axvline(x=0, color='red', linestyle='--', linewidth=2, alpha=0.8)
-    #ax.axvline(x=ts, color='red', linestyle='--', linewidth=2, alpha=0.8)
     ax.set_xlim(tmin, tmax)
     ax.set_yticks([])
     ax.set_ylabel('')
-    ax.tick_params(axis='both', which='major', labelsize=10)
-    ax.set_xlabel('ms', loc='left', fontsize=10)
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d}'))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, p: f'{int(x * 1000):d} ms'))
+    ax.tick_params(axis='x', labelsize=8)
+    ax.tick_params(axis='y', which='major', labelsize=10)
+    ax.grid(True, alpha=0.3)
 
     return data_stim_padded
 
@@ -1608,7 +1603,7 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
 
         if len(peaks) > 0:
             # Единый уровень по Y для всех подписей — уровень максимального пика
-            label_y = float(np.max(spec_amp[peaks]))
+            label_y = float(np.max(spec_amp[peaks]))* 1.1
 
             for idx in peaks:
                 freq_val = freqs[idx]
@@ -1628,7 +1623,7 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
                 ax.annotate(
                     f'{int(freq_val)}',
                     xy=(freq_val, label_y),
-                    xytext=(0, 4),
+                    xytext=(0, 6),
                     textcoords='offset points',
                     ha='center',
                     va='top',
@@ -1636,7 +1631,10 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
                     fontweight='bold',
                     color='green',
                 )
-
+        if cfg.hexagone:
+            ax.set_title('Stimulus spectra AEG', fontsize=12)
+        else:
+            ax.set_title('Stimulus spectra WAV', fontsize=12)
         ax.set_title('Stimulus spectra', fontsize=12)
         ax.set_xlabel('')
         ax.set_yticks([])
@@ -1670,8 +1668,7 @@ def plot_waveform_correlation(ax, r, p_val, N):
     ax.set_xlabel('N averages')
     ax.set_ylabel('R value')
     ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
-    #ax.set_yticks([0, 0.05, 0.1, 0.15, 0.2, 0.25])
-    ax.set_yticks([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7])
+    ax.set_yticks([0, 0.1, 0.3, 0.5, 0.7])
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
@@ -1809,12 +1806,11 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         else:
             plot_snr(ax6, snr, n)
 
-    ax5.set_title(f'Waveform stim/FFR corelation with lag {cfg.min_lag_ms}-{cfg.max_lag_ms} ms', fontsize=12)
+    ax5.set_title(f'Waveform stim/FFR correlation with lag {cfg.min_lag_ms}-{cfg.max_lag_ms} ms', fontsize=12)
     if cfg.mse:
         ax6.set_title(f'MSE', fontsize=12)
     else:
         ax6.set_title(f'Signal to Noise Ratio', fontsize=12)
-    plt.subplots_adjust(hspace=1.0, top=0.94, bottom=0.06)
 
     return bad_indices, events, event_dict, len(epochs_ffr), eeg_registration
 
@@ -2236,113 +2232,6 @@ def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
     fig_half_a4.savefig(fname_pdf, format='pdf', dpi=dpi)
     plt.close(fig_half_a4)
     print(f'Saved Spectra -> {fname_pdf}')
-
-
-def spectral_correlation_ssd(ffr_epochs, stim_epochs, amp_stim, amp_ffr, freq_ffr, freq_stim_to_corr):
-    """
-    Correlate spectral amplitudes between stim and ffr
-
-    Parameters:
-    - amp_stim, amp_ffr: specrtral amplitudes from psd.data)
-    """
-
-    pairs = find_nearest_freq(amp_stim, freq_stim_to_corr, amp_ffr, freq_ffr)
-    data = [(p['stim_freqs'], p['stim_amps'], p['ffr_freqs'], p['ffr_amps']) for p in pairs]
-
-    data.sort(key=lambda x: x[3])
-    data_trim = data
-
-    stim_freqs = np.array([x[0] for x in data_trim])
-    ffr_freqs = np.array([x[2] for x in data_trim])
-
-
-    freqs_sig = np.stack([ffr_freqs - 10, ffr_freqs + 10], axis=1)  # shape: (N, 2)
-    freqs_noise = np.stack([ffr_freqs - 20, ffr_freqs + 20], axis=1)
-
-    psds_ffr = []
-    for fr_sig, fr_noise in list(zip(freqs_sig, freqs_noise)):
-        psd, freqs = SSD_GA(ffr_epochs, fr_sig, fr_noise)
-        psds_ffr.append(psd)
-
-    psds_ffr_max_snr = np.stack(psds_ffr)
-    psds_ffr_max_snr_data = psds_ffr_max_snr.flatten()
-
-
-    freqs_sig_stim = np.stack([stim_freqs - 10, ffr_freqs + 10], axis=1)  # shape: (N, 2)
-    freqs_noise_stim = np.stack([stim_freqs - 20, ffr_freqs + 20], axis=1)
-
-    psds_stim = []
-    for fr_sig, fr_noise in list(zip(freqs_sig_stim, freqs_noise_stim)):
-        psd, freqs = SSD_GA(stim_epochs, fr_sig, fr_noise)
-        psds_stim.append(psd)
-
-    psds_stim_max_snr = np.stack(psds_stim)
-    psds_stim_max_snr_data = psds_stim_max_snr.flatten()
-
-    eps = 1e-12
-
-    # Z‑score только по этим точкам
-    s_norm = (psds_stim_max_snr_data - np.mean(psds_stim_max_snr_data)) / (np.std(psds_stim_max_snr_data) + 1e-9)
-    f_norm = (psds_ffr_max_snr_data - np.mean(psds_ffr_max_snr_data)) / (np.std(psds_ffr_max_snr_data) + 1e-9)
-
-    corr_coeff, p_val = pearsonr(s_norm, f_norm)
-
-    return corr_coeff, p_val
-
-
-def SSD_GA(grand_average, freqs_sig, freqs_noise):
-    """
-    Maximizes SNR, narrowband frequency ranges
-    """
-    # freqs_sig = 150, 160
-    # freqs_noise = 140, 170
-
-    ssd = SSD(
-        info=grand_average.info,
-        reg="oas",
-        sort_by_spectral_ratio=False,
-        filt_params_signal=dict(
-            l_freq=freqs_sig[0],
-            h_freq=freqs_sig[1],
-            l_trans_bandwidth=10,
-            h_trans_bandwidth=10,
-        ),
-        filt_params_noise=dict(
-            l_freq=freqs_noise[0],
-            h_freq=freqs_noise[1],
-            l_trans_bandwidth=10,
-            h_trans_bandwidth=10,
-        ),
-    )
-    # Learning SSD
-    ssd.fit(X=grand_average.get_data())
-
-    ssd_sources = ssd.transform(X=grand_average.get_data())
-
-    psd, freqs = mne.time_frequency.psd_array_welch(
-        ssd_sources, sfreq=fs, n_per_seg=n_per_seg, n_fft=4096
-    )
-    spec_ratio, sorter = ssd.get_spectral_ratio(ssd_sources)
-
-    below50 = freqs < 500
-    # for highlighting the freq. band of interest
-    bandfilt = (freqs_sig[0] <= freqs) & (freqs <= freqs_sig[1])
-
-    plot = False
-    if plot:
-        fig, ax = plt.subplots(1)
-        ax.loglog(freqs[below50], psd[0, below50], label="max SNR")
-        ax.loglog(freqs[below50], psd[-1, below50], label="min SNR")
-        ax.loglog(freqs[below50], psd[:, below50].mean(axis=0), label="mean")
-        ax.fill_between(freqs[bandfilt], 0, 10000, color="green", alpha=0.15)
-        ax.set_title("GA FFR: PSD SSD")
-        ax.set_xlabel("log(frequency)")
-        ax.set_ylabel("log(power)")
-        ax.legend()
-        plt.tight_layout()
-        plt.show()
-
-    return psd, freqs
 
 def time_jitter(events_bdf, fname_stim):
     """
