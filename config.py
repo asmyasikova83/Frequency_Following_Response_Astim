@@ -65,6 +65,9 @@ else:
         ch_name = ['Cz']
         ref_chs = ['A1A2']
 
+wav = 1
+aeg = 0
+
 info = mne.create_info(
     ch_names=ch_name,
     sfreq=fs,
@@ -104,7 +107,3 @@ max_lag_ms = 10
 step_ms = 1
 start_transition_stim = 0.0195
 end_transition_stim = 0.0442
-
-#Bandpass cutoff frequencies for MSE
-mse_fmin = 500
-mse_fmax = 1500

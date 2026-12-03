@@ -209,10 +209,10 @@ def compute_GA(epochs, tmin):
     snr = calculate_snr(epochs)
     grand_average = average_epochs(epochs.get_data(), tmin)
 
-    fname_operation_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}_N{cfg.N}_{cfg.operation}"
+    fname_operation_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                       ).with_suffix('.edf')
-    save_ga_in_edf_bare(grand_average, fname_operation_edf, cfg.operation)
-    grand_average_to_pdf(grand_average, fname_operation_edf, cfg.operation)
+    save_ga_in_edf_bare(grand_average, fname_operation_edf, cfg.operation, cfg.N)
+    grand_average_to_pdf(grand_average, fname_operation_edf, cfg.operation, cfg.N)
 
     return grand_average,  epochs, snr
 
@@ -223,7 +223,7 @@ def compute_mse(psds_ffr, psds_stim):
     psds_ffr_norm = psds_ffr / np.max(psds_ffr)
     psds_stim_norm = psds_stim / np.max(psds_stim)
 
-    diff = psds_ffr_norm - psds_stim_norm  # разница по каждой паре значений fffr stim
+    diff = psds_ffr_norm - psds_stim_norm
     sq_diff = diff ** 2
     mse = np.mean(sq_diff)
 
@@ -387,15 +387,12 @@ def epochs_to_pdf(epochs, fname,
                   amp_scale_min=None, amp_scale_max=None,
                   dpi=150):
     """
-    Сохраняет каждую эпоху на отдельной странице PDF
-    с автоматически рассчитанным масштабом (мкВ/мм) по высоте страницы.
-
-    data     — (n_epochs, n_ch, n_times) в вольтах (как отдаёт epochs.get_data())
-               или None — тогда берётся из epochs.
-    epochs   — объект mne.Epochs (нужны info['sfreq'] и ch_names).
+    Saves each epoch on a separate PDF page with an automatically calculated scale (uV/mm) based on the page height
     """
+    stem = Path(fname).stem
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    fname_pdf = Path(cfg.output_dir) / f"{tail}_N{cfg.N}_epochs_with_bads.pdf"
 
-    fname_pdf = cfg.output_dir / f"{Path(fname).stem}.pdf"
     fname_anns_csv = cfg.fname_anns_csv
 
     data = np.asarray(epochs.get_data())
@@ -403,10 +400,9 @@ def epochs_to_pdf(epochs, fname,
     sfreq = epochs.info['sfreq']
     ch_label = next(iter(epochs.ch_names))
 
-    # --- геометрия страницы ---
     page_w_mm, page_h_mm = {'A4': (210.0, 297.0)}[page]
-    left_margin_mm = max(margins_mm, 16.0)    # место слева под вертикальную подпись канала
-    right_margin_mm = max(margins_mm, 28.0)   # место справа под тики min/0/max и "Амплитуда, мкВ"
+    left_margin_mm = max(margins_mm, 16.0)
+    right_margin_mm = max(margins_mm, 28.0)
     top_margin_mm = margins_mm
     bottom_margin_mm = margins_mm
     header_h = 8.0
@@ -415,7 +411,6 @@ def epochs_to_pdf(epochs, fname,
     usable_w_mm = page_w_mm - left_margin_mm - right_margin_mm
     usable_h_mm = page_h_mm - top_margin_mm - bottom_margin_mm - header_h - footer_h
 
-    # --- развёртка времени ---
     dur = max((n_times - 1) / sfreq, 1e-6)
     time_scale_mm_s = usable_w_mm / dur
     sec_per_page = dur
@@ -438,7 +433,6 @@ def epochs_to_pdf(epochs, fname,
         for i_ep in range(n_ep):
             ep_uv = data[i_ep] * 1e6  # В -> мкВ
 
-            # --- автоподбор масштаба мкВ/см ---
             ep_min_all = float(np.nanmin(ep_uv))
             ep_max_all = float(np.nanmax(ep_uv))
             peak = max(abs(ep_min_all), abs(ep_max_all), 1e-6)
@@ -450,7 +444,6 @@ def epochs_to_pdf(epochs, fname,
                 amp_scale = min(amp_scale, amp_scale_max)
             amp_scale = _nice_round(amp_scale)
 
-            # --- страница ---
             fig = plt.figure(figsize=(page_w_mm / 25.4, page_h_mm / 25.4), dpi=dpi)
             ax = fig.add_axes([
                 left_margin_mm / page_w_mm,
@@ -459,7 +452,6 @@ def epochs_to_pdf(epochs, fname,
                 usable_h_mm / page_h_mm,
             ])
 
-            # сетка
             n_ticks = 10
             grid_step = sec_per_page / n_ticks
             for s in range(n_ticks + 1):
@@ -467,12 +459,10 @@ def epochs_to_pdf(epochs, fname,
             for k in range(n_ch + 1):
                 ax.axhline(k * slot_h_mm, color='0.9', lw=0.4, zorder=0)
 
-            # отметка момента стимула (t = 0)
             if t_start <= 0.0 <= t_end:
                 x_zero_mm = (0.0 - t_start) * time_scale_mm_s
                 ax.axvline(x_zero_mm, color='crimson', linestyle='--', lw=1.6, alpha=0.7, zorder=1)
 
-            # отрисовка сигнала, линии y=0 и уровней min/max
             mm_per_uv = 10.0 / amp_scale
             amp_tick_pos = []
             amp_tick_labels = []
@@ -501,7 +491,6 @@ def epochs_to_pdf(epochs, fname,
                 amp_tick_pos.extend([y_min_mm, y_zero, y_max_mm])
                 amp_tick_labels.extend([f'{ch_min:+.1f}', '0', f'{ch_max:+.1f}'])
 
-            # настройка оси X
             ax.set_xlim(0, usable_w_mm)
             xtick_times = [t_start, 0.0, t_end] if (t_start < 0.0 < t_end) else [t_start, t_end]
             xtick_pos_mm = [(ts - t_start) * time_scale_mm_s for ts in xtick_times]
@@ -512,12 +501,10 @@ def epochs_to_pdf(epochs, fname,
             ax.tick_params(axis='x', labelsize=12, pad=3)
             ax.set_xlabel('Время, мс', fontsize=12, labelpad=4)
 
-            # настройка левой оси Y: только название канала
             ax.set_ylim(0, y_top)
             ax.set_yticks([])
             ax.set_ylabel(ch_label, fontsize=12, labelpad=6, color='0.15')
 
-            # настройка правой оси Y: шкала min / 0 / max и "Амплитуда, мкВ"
             zero_ticks = [(pos, lbl) for pos, lbl in zip(amp_tick_pos, amp_tick_labels) if lbl == '0']
             other_ticks = [(pos, lbl) for pos, lbl in zip(amp_tick_pos, amp_tick_labels) if lbl != '0']
 
@@ -534,13 +521,17 @@ def epochs_to_pdf(epochs, fname,
             ax_right.tick_params(axis='y', length=3, width=0.5, pad=3)
             ax_right.set_ylabel('Амплитуда, мкВ', fontsize=12, labelpad=6, color='0.15')
 
-            # колонтитулы
+            # colontituls
             epo = anns['description'].iloc[i_ep] if i_ep < len(anns) else f'Epoch {i_ep + 1}'
+
+            name2lines = make_name2lines(fname_pdf)
+
             fig.text(
                 left_margin_mm / page_w_mm,
                 1 - (top_margin_mm + header_h * 0.5) / page_h_mm,
-                fname_pdf.name,
+                name2lines,
                 ha='left', va='center',
+                multialignment='left',
                 fontsize=7, color='0.3',
             )
             fig.text(
@@ -623,7 +614,7 @@ def find_nearest_freq(amp_stim, freq_stim, amp_ffr, freq_ffr):
     return pairs
 
 def grand_average_to_pdf(evoked, fname,
-                         title='Grand Average',
+                         operation, N,
                          page='A4', margins_mm=10.0,
                          amp_scale_min=None, amp_scale_max=None,
                          dpi=150):
@@ -639,10 +630,10 @@ def grand_average_to_pdf(evoked, fname,
     title            — подпись в правом колонтитуле (например, условие или группа).
     """
 
-    stem = Path(fname).stem
-    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem.split('_', 6)[-1]
-    fname_pdf = Path(cfg.output_dir) / f"{tail}.pdf"
 
+    stem = Path(fname).stem
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    fname_pdf = Path(cfg.output_dir) / f"{tail}_N{N}_{operation}_grand_average.pdf"
 
     ga_data = np.asarray(evoked.get_data())
     n_ch, n_times = ga_data.shape
@@ -650,10 +641,9 @@ def grand_average_to_pdf(evoked, fname,
     ch_label = next(iter(evoked.ch_names))
     tmin = evoked.tmin
 
-    # --- геометрия страницы ---
     page_w_mm, page_h_mm = {'A4': (210.0, 297.0)}[page]
-    left_margin_mm = max(margins_mm, 16.0)    # место слева под вертикальную подпись канала
-    right_margin_mm = max(margins_mm, 28.0)   # место справа под тики min/0/max и "Амплитуда, мкВ"
+    left_margin_mm = max(margins_mm, 16.0)
+    right_margin_mm = max(margins_mm, 28.0)
     top_margin_mm = margins_mm
     bottom_margin_mm = margins_mm
     header_h = 8.0
@@ -662,7 +652,6 @@ def grand_average_to_pdf(evoked, fname,
     usable_w_mm = page_w_mm - left_margin_mm - right_margin_mm
     usable_h_mm = page_h_mm - top_margin_mm - bottom_margin_mm - header_h - footer_h
 
-    # --- развёртка времени ---
     dur = max((n_times - 1) / sfreq, 1e-6)
     time_scale_mm_s = usable_w_mm / dur
     sec_per_page = dur
@@ -671,7 +660,6 @@ def grand_average_to_pdf(evoked, fname,
     slot_h_mm = usable_h_mm / n_ch
     slot_h_cm = slot_h_mm / 10.0
 
-    # --- автоподбор масштаба мкВ/см ---
     ga_min_all = float(np.nanmin(ga_uv))
     ga_max_all = float(np.nanmax(ga_uv))
     peak = max(abs(ga_min_all), abs(ga_max_all), 1e-6)
@@ -683,7 +671,6 @@ def grand_average_to_pdf(evoked, fname,
         amp_scale = min(amp_scale, amp_scale_max)
     amp_scale = _nice_round(amp_scale)
 
-    # --- построение страницы ---
     fig = plt.figure(figsize=(page_w_mm / 25.4, page_h_mm / 25.4), dpi=dpi)
     ax = fig.add_axes([
         left_margin_mm / page_w_mm,
@@ -699,7 +686,6 @@ def grand_average_to_pdf(evoked, fname,
     x_mm = (t - t_start) * time_scale_mm_s
     y_top = n_ch * slot_h_mm
 
-    # сетка
     n_ticks = 10
     grid_step = sec_per_page / n_ticks
     for s in range(n_ticks + 1):
@@ -707,12 +693,10 @@ def grand_average_to_pdf(evoked, fname,
     for k in range(n_ch + 1):
         ax.axhline(k * slot_h_mm, color='0.9', lw=0.4, zorder=0)
 
-    # отметка момента стимула (t = 0)
     if t_start <= 0.0 <= t_end:
         x_zero_mm = (0.0 - t_start) * time_scale_mm_s
         ax.axvline(x_zero_mm, color='crimson', linestyle='--', lw=1.6, alpha=0.7, zorder=1)
 
-    # отрисовка сигнала, линии y=0 и уровней min/max
     mm_per_uv = 10.0 / amp_scale
     amp_tick_pos = []
     amp_tick_labels = []
@@ -741,7 +725,6 @@ def grand_average_to_pdf(evoked, fname,
         amp_tick_pos.extend([y_min_mm, y_zero, y_max_mm])
         amp_tick_labels.extend([f'{ch_min:+.1f}', '0', f'{ch_max:+.1f}'])
 
-    # настройка оси X
     ax.set_xlim(0, usable_w_mm)
     xtick_times = [t_start, 0.0, t_end] if (t_start < 0.0 < t_end) else [t_start, t_end]
     xtick_pos_mm = [(ts - t_start) * time_scale_mm_s for ts in xtick_times]
@@ -752,12 +735,10 @@ def grand_average_to_pdf(evoked, fname,
     ax.tick_params(axis='x', labelsize=12, pad=3)
     ax.set_xlabel('Время, мс', fontsize=12, labelpad=4)
 
-    # настройка левой оси Y: только название канала
     ax.set_ylim(0, y_top)
     ax.set_yticks([])
     ax.set_ylabel(ch_label, fontsize=12, labelpad=6, color='0.15')
 
-    # настройка правой оси Y: шкала min / 0 / max и "Амплитуда, мкВ"
     zero_ticks = [(pos, lbl) for pos, lbl in zip(amp_tick_pos, amp_tick_labels) if lbl == '0']
     other_ticks = [(pos, lbl) for pos, lbl in zip(amp_tick_pos, amp_tick_labels) if lbl != '0']
 
@@ -774,12 +755,14 @@ def grand_average_to_pdf(evoked, fname,
     ax_right.tick_params(axis='y', length=3, width=0.5, pad=3)
     ax_right.set_ylabel('Амплитуда, мкВ', fontsize=12, labelpad=6, color='0.15')
 
-    # колонтитулы
+    name2lines = make_name2lines(fname_pdf)
+
     fig.text(
         left_margin_mm / page_w_mm,
         1 - (top_margin_mm + header_h * 0.5) / page_h_mm,
-        fname_pdf.name,
+        name2lines,
         ha='left', va='center',
+        multialignment='left',
         fontsize=7, color='0.3',
     )
     fig.text(
@@ -819,11 +802,11 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
     data_6low_clean, epochs_6low_clean, drop_idx_6 = clean_epochs(epochs_6low, tmin)
 
     if export:
-        fname_6low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}_N{len(adjusted_events_7low)}_6low_"
+        fname_6low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                      ).with_suffix('.edf')
         grand_average = average_epochs(data_6low_clean, tmin)
-        save_ga_in_edf_bare(grand_average, fname_6low_edf, '_')
-        grand_average_to_pdf(grand_average, fname_6low_edf, '_')
+        save_ga_in_edf_bare(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
+        grand_average_to_pdf(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
 
     epochs_7low = mne.Epochs(
             raw_to_epo,
@@ -836,11 +819,11 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
     data_7low_clean, epochs_7low_clean, drop_idx_7 = clean_epochs(epochs_7low, tmin)
 
     if export:
-        fname_7low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}_N{len(adjusted_events_7low)}_7low_"
+        fname_7low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                      ).with_suffix('.edf')
         grand_average = average_epochs(data_7low_clean, tmin)
-        save_ga_in_edf_bare(grand_average, fname_7low_edf, '_')
-        grand_average_to_pdf(grand_average, fname_7low_edf, '_')
+        save_ga_in_edf_bare(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
+        grand_average_to_pdf(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
 
     n_ep = len(adjusted_events_6low)
     assert n_ep == len(adjusted_events_7low)
@@ -915,7 +898,6 @@ def import_fif(fname, tmin):
         operation = f'hex_ref{cfg.ref_chs}'
         cfg.operation = operation
         cfg.fname_edf = Path(f'{pfname.stem}_{operation}.edf')
-        save_edf(cfg.fname_edf, raw_selected, tmin)
 
     return raw, raw_selected, raw_aeg
 
@@ -1075,7 +1057,7 @@ def make_save_epochs_bad_annotations(orig_epochs, drop_idx,  fname):
         durations.append(ep_dur)
         descriptions.append(f'BAD_{i}' if i in drop_set else f'epoch_{i}')
 
-    fname_anns_csv = cfg.output_dir / f"{fname.stem}_bad.csv"
+    fname_anns_csv = cfg.output_dir / f"{fname.stem}_N{cfg.N}_epochs_with_bads.csv"
     cfg.fname_anns_csv = fname_anns_csv
 
     df = pd.DataFrame({'description': [str(d) for d in descriptions]})
@@ -1092,7 +1074,7 @@ def make_save_epochs_bad_annotations(orig_epochs, drop_idx,  fname):
     raw_stacked = mne.io.RawArray(data_raw, orig_epochs.info.copy())
     raw_stacked.set_annotations(anns)
 
-    fname_epo_with_bad = (cfg.output_dir / f"{fname.stem}_bads.edf")
+    fname_epo_with_bad = (cfg.output_dir / f"{fname.stem}_N{cfg.N}_epochs_with_bads.edf")
     export_raw(fname_epo_with_bad, raw_stacked, fmt='edf', overwrite=True, verbose=True)
     print(f'BAD annotations saved: {fname}')
 
@@ -1139,6 +1121,25 @@ def make_full_signal(inter_stimulus_interval, sinus, inv_sinus, sin_tone, add_in
         full_signal.append(isi)
     full_signal = np.concatenate(full_signal)
     return full_signal
+
+def make_name2lines(fname_pdf):
+    """
+    Breaks fname_pdf into 2 lines to make in shorter
+    """
+    name_str = fname_pdf.name
+    mid = len(name_str) // 2
+
+    # Ищем ближайшее нижнее подчёркивание около середины строки для аккуратного переноса
+    split_idx = name_str.rfind('_', 0, mid + 5)
+    if split_idx == -1:
+        split_idx = name_str.find('_', mid)
+
+    if split_idx != -1:
+        name_2lines = f"{name_str[:split_idx]}\n{name_str[split_idx + 1:]}"
+    else:
+        name_2lines = f"{name_str[:mid]}\n{name_str[mid:]}"
+
+    return name_2lines
 
 def make_pause(inter_stimulus_interval, sample_rate, p):
     """
@@ -1374,7 +1375,7 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
 
 def plot_mse(ax, mse, N):
 
-    ax.plot(N, mse, color='red', marker='o', markersize=10)
+    ax.plot(N, mse, color='black', marker='o', markersize=8)
     ax.set_xlabel('N averages')
     ax.set_ylabel('MSE, %')
     ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
@@ -1477,7 +1478,7 @@ def plot_stim(stimulus, ax, tmin, tmax, ts):
 
     return data_stim_padded
 
-def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fmin, fmax, padding_factor, plot, save_spectra):
+def plot_stim_PSD_bk(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fmin, fmax, padding_factor, plot, save_spectra):
     """
     Plot Spectral Amplitude of the stimulus
     """
@@ -1534,15 +1535,109 @@ def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fm
 
             return []
 
-    if save_spectra:
-        save_spectra_to_pdf(ax, fname, suffix= 'STIM_WAV', dpi=300)
-
     if not cfg.dummy:
         amps_stim_to_corr, freqs_stim_to_corr = plot_spectra_with_freq_vals(ax, spectra_corr, y_top,  freqs_data, data_amplitude)
         ax.set_yticks([])
         return data_amplitude, freqs_data, freqs_stim_to_corr
     else:
         return data_amplitude, freqs_data, []
+
+
+def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fmin, fmax, padding_factor, plot, save_spectra):
+    """
+    Plot Spectral Amplitude of the stimulus
+    """
+
+    if sinus_tone:
+        data_stim = stimulus
+    else:
+        data_stim = stimulus[:, 0]
+
+    to_GA = False
+    data_stim_padded = zero_padding(data_stim, to_GA, padding_factor)
+
+    evoked_stim = mne.EvokedArray(
+        data=np.transpose(data_stim_padded),
+        info=info_wav,
+        tmin=0
+    )
+    evoked_stim_resampled = evoked_stim.resample(fs, npad="auto")
+
+    spectrum = evoked_stim_resampled.compute_psd(
+        method='welch',
+        fmin=fmin,
+        fmax=fmax,
+        n_fft=n_fft,
+        n_per_seg=n_per_seg,
+        n_overlap=n_overlap,
+        verbose=False
+    )
+    # Frequency resolution: 10_000 / 1024 ≈ 9.77 Гц
+
+    psds, freqs = spectrum.get_data(return_freqs=True)
+    psd_mean = psds.mean(axis= (0))
+
+    # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
+    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
+
+    max_amp = np.max(spec_amp)
+
+    if max_amp > 0:
+        spec_amp = spec_amp / max_amp
+
+    if plot:
+        peaks, _ = find_peaks(
+            spec_amp,
+            prominence=0.05 * np.max(spec_amp),
+            distance=10,
+        )
+        ax.plot(freqs, spec_amp, color='green', lw=2.0)
+        ax.plot(freqs[peaks], spec_amp[peaks], 'go', markersize=4, zorder=5)
+
+        y_max = float(np.nanmax(spec_amp))
+
+        if len(peaks) > 0:
+            # Единый уровень по Y для всех подписей — уровень максимального пика
+            label_y = float(np.max(spec_amp[peaks])) * 1.1
+
+            for idx in peaks:
+                freq_val = freqs[idx]
+
+                # Вертикальный пунктир от уровня максимального пика до оси X (y = 0)
+                ax.plot(
+                    [freq_val, freq_val],
+                    [0, label_y],
+                    color='green',
+                    linestyle='--',
+                    lw=0.8,
+                    alpha=0.8,
+                    zorder=3,
+                )
+
+                # Подпись частоты на одном горизонтальном уровне (label_y)
+                ax.annotate(
+                    f'{int(freq_val)}',
+                    xy=(freq_val, label_y),
+                    xytext=(0, 4),
+                    textcoords='offset points',
+                    ha='center',
+                    va='top',
+                    fontsize=6,
+                    fontweight='bold',
+                    color='green',
+                )
+        ax.set_xlabel('')
+        ax.set_yticks([])
+        ax.set_ylabel('')
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
+        ax.tick_params(axis='x', labelsize=8)
+        ax.grid(True, linestyle=':', alpha=0.6)
+        plt.tight_layout()
+
+    if save_spectra:
+        save_spectra_to_pdf(ax, fname, suffix= 'STIM_WAV', dpi=300)
+
+    return spec_amp, freqs, []
 
 def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
     """
@@ -1599,11 +1694,10 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
         ax.plot(freqs[peaks], spec_amp[peaks], 'go', markersize=4, zorder=5)
 
         y_max = float(np.nanmax(spec_amp))
-        y_top = y_max * 1.25
 
         if len(peaks) > 0:
             # Единый уровень по Y для всех подписей — уровень максимального пика
-            label_y = float(np.max(spec_amp[peaks]))* 1.1
+            label_y = float(np.max(spec_amp[peaks])) * 1.1
 
             for idx in peaks:
                 freq_val = freqs[idx]
@@ -1665,10 +1759,11 @@ def plot_waveform_correlation(ax, r, p_val, N):
         Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=10, label='R insignificant'),
     ]
     ax.legend(handles=legend_elements, loc='best')
-    ax.set_xlabel('N averages')
-    ax.set_ylabel('R value')
-    ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
+    ax.set_xlabel('N averages', fontsize=8)
+    ax.set_ylabel('R value', fontsize=12)
+    ax.set_xticks([0, 500, 1000, 2000, 3000, 4000])
     ax.set_yticks([0, 0.1, 0.3, 0.5, 0.7])
+    ax.tick_params(axis='both', labelsize=8)
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
@@ -1677,10 +1772,11 @@ def plot_snr(ax, snr, N):
     Plot snr in the time interval of formant transition [19 - 44 ms]
     """
     ax.plot(N, snr, color='brown', marker='o', markersize=10)
-    ax.set_xlabel('N averages')
-    ax.set_ylabel('SNR')
-    ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
+    ax.set_xlabel('N averages', fontsize=8)
+    ax.set_ylabel('SNR', fontsize=12)
+    ax.set_xticks([0,  500, 1000, 2000, 3000, 4000])
     ax.set_yticks([0, 1, 2, 3])
+    ax.tick_params(axis='both', labelsize=8)
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
@@ -1746,11 +1842,13 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     spectra_corr = 1
 
     plot = 1
-    if cfg.hexagone:
-        _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
-    else:
+
+    if cfg.wav:
         _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
-                                                            padding_factor, plot, save_spectra=1)
+                            padding_factor, plot, save_spectra=1)
+
+    if cfg.aeg:
+        _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
 
     ax2.set_title(f'Stimulus spectra ', fontsize=12)
 
@@ -1776,11 +1874,8 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     averages = np.arange(cfg.start, N, step)
 
     if cfg.mse:
-        if cfg.hexagone:
-            psds_stim, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot=0, save_spectra=0)
-        else:
-            psds_stim, _, _ = plot_stim_PSD(ax2, cfg.fname_edf,  0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
-                                                    32, plot=0, save_spectra=0)
+        psds_stim, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, 0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+                                        32, plot=0, save_spectra=0)
 
     for n in averages:
         n_6low_, n_7low_ = [n // 2], [n // 2]
@@ -1844,7 +1939,10 @@ def save_ga_in_edf(grand_average, fname):
     print(f"Data are successfully saved in : {fname}")
 
 
-def save_ga_in_edf_bare(grand_average, fname, operation):
+def save_ga_in_edf_bare(grand_average, fname, operation, N):
+    """
+    Grand average in EDF.
+    """
     fname = str(fname)
     data = grand_average.data * 1e6          # В -> мкВ
     ch_names = grand_average.ch_names
@@ -1878,7 +1976,7 @@ def save_ga_in_edf_bare(grand_average, fname, operation):
             physical_max=pmax,
             dimension='uV'))
     pfname = Path(fname)
-    fname_edf = pfname.with_name(f'{pfname.stem}').with_suffix('.edf')
+    fname_edf = pfname.with_name(f'{pfname.stem}_N{N}_{operation}_grand_average').with_suffix('.edf')
     highlevel.write_edf(str(fname_edf), signals=[data], signal_headers=signal_headers,
                         header=header, digital=False)
     print(f'Сохранено без аннотаций: {fname_edf}')
@@ -1993,7 +2091,7 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
         ]
     }
 
-    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_N{N}_hex_{cfg.hexagone}_{ch_name}_{cfg.operation}.pdf'
+    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_hex_{cfg.hexagone}__{cfg.operation}_ch{ch_name}_N{N}_report.pdf'
     output_path = os.path.join(output_dir, output_filename)
 
     temp_table_pdf = os.path.join(output_dir, "temp_table_page.pdf")
@@ -2083,7 +2181,6 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
 
         fig.set_size_inches(target_width_inches, target_height_inches)
         plt.tight_layout(pad=0.1)
-        #plt.show()
         fig.savefig(
             temp_plot_pdf,
             dpi=300,
@@ -2186,8 +2283,8 @@ def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
     from the ax subplot and saves it to a PDF half the size of an A4 page (210 x 148.5 mm).
     """
     stem = Path(fname).stem
-    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem.split('_', 6)[-1]
-    fname_pdf = Path(cfg.output_dir) / f"{tail}_spectra_{suffix}_{cfg.fmin}Hz_{cfg.fmax}Hz.pdf"
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    fname_pdf = Path(cfg.output_dir) / f"{tail}_N{cfg.N}_{cfg.operation}_{suffix}_{cfg.fmin}Hz_{cfg.fmax}Hz_spectra.pdf"
     fname_pdf.parent.mkdir(parents=True, exist_ok=True)
 
     # Half of A4 (width 210 mm, height 148.5 mm)
@@ -2225,7 +2322,10 @@ def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
     ax_pdf.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
     ax_pdf.tick_params(axis='both', labelsize=10)
     ax_pdf.set_ylabel(ax.get_ylabel(), fontsize=11)
-    ax_pdf.set_title(f"{tail} ({suffix})", fontsize=12, pad=10)
+    line1 = f"{suffix} {cfg.operation} Спектр (Фильтр: {cfg.fmin:g}–{cfg.fmax:g}Hz) N={cfg.N}"
+    line2 = f"{tail}"
+    ax_pdf.set_title(line1, loc='right', fontsize=10, pad=18)
+    ax_pdf.set_title(line2, loc='left', fontsize=10, pad=6)
     ax_pdf.grid(True, linestyle=':', alpha=0.6)
 
     fig_half_a4.tight_layout()
