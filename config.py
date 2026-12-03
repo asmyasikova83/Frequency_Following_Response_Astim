@@ -65,9 +65,6 @@ else:
         ch_name = ['Cz']
         ref_chs = ['A1A2']
 
-wav = 1
-aeg = 0
-
 info = mne.create_info(
     ch_names=ch_name,
     sfreq=fs,

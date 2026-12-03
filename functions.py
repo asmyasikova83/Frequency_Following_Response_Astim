@@ -1685,15 +1685,19 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
         spec_amp = spec_amp / max_amp
 
     if plot:
+        if cfg.hexagone:
+            fig, ax = plt.subplots(figsize=(6, 12))
+            color = "black"
+        else:
+            color = 'green'
+
         peaks, _ = find_peaks(
             spec_amp,
             prominence=0.05 * np.max(spec_amp),
             distance=10,
         )
-        ax.plot(freqs, spec_amp, color='green', lw=2.0)
+        ax.plot(freqs, spec_amp, color=color, lw=2.0)
         ax.plot(freqs[peaks], spec_amp[peaks], 'go', markersize=4, zorder=5)
-
-        y_max = float(np.nanmax(spec_amp))
 
         if len(peaks) > 0:
             # Единый уровень по Y для всех подписей — уровень максимального пика
@@ -1843,11 +1847,9 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     plot = 1
 
-    if cfg.wav:
-        _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+    _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
                             padding_factor, plot, save_spectra=1)
-
-    if cfg.aeg:
+    if cfg.hexagone:
         _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
 
     ax2.set_title(f'Stimulus spectra ', fontsize=12)
