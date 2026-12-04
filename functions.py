@@ -882,7 +882,7 @@ def import_fif(fname, tmin):
     if cfg.hexagone:
         raw_aeg = raw.copy().pick([-1])
         raw_ref = raw.copy().pick_channels(cfg.ref_chs)
-        raw_ch = raw.copy().pick_channels(cfg.chs)
+        raw_ch = raw.copy().pick_channels(cfg.laplacian_chs)
         raw_ch_data = butter_bandpass_filter(raw_ch.get_data())
         raw_ref_data = butter_bandpass_filter(raw_ref.get_data())
         # filter diagnostics
@@ -936,7 +936,7 @@ def import_raw(fname, tmin, ftype):
             preload=True,
             verbose=True
         )
-        filtered_signal = butter_bandpass_filter(raw.get_data())
+        filtered_signal = butter_bandpass_filter(raw.copy().get_data())
         raw_f = mne.io.RawArray(filtered_signal, raw.info)
         cfg.operation = 'Cz-ref'
         pfname = Path(fname)
@@ -1036,6 +1036,72 @@ def load_stim(base_path):
     stim_path = Path(file_path_str)
 
     return stim_path
+
+def load_stim_hex(base_path, stim_file=None):
+    """
+    Возвращает путь к WAV-стимулу (если передан явно) или автоматически находит
+    WAV-файл в директории base_path.
+    """
+    if stim_file is not None:
+        stim_path = Path(stim_file)
+        if stim_path.exists():
+            return stim_path
+
+    base_dir = Path(base_path)
+    wav_files = sorted(base_dir.glob('*.wav')) + sorted(base_dir.glob('*.WAV'))
+    # Убираем дубли на Windows (где glob регистронезависим)
+    wav_files = list(dict.fromkeys(wav_files))
+
+    if len(wav_files) == 1:
+        return wav_files.item(0) if hasattr(wav_files, 'item') else wav_files[0]
+
+    # Если WAV-файлов в папке несколько или ни одного — открываем диалог выбора
+    root = tk.Tk()
+    root.withdraw()
+    file_path_str = filedialog.askopenfilename(
+        initialdir=str(base_dir),
+        title="Choose WAV file",
+        filetypes=[("Audio WAV", "*.wav *.WAV")],
+    )
+    root.destroy()
+
+    if not file_path_str:
+        print("File selection cancelled")
+        return None
+
+    return Path(file_path_str)
+
+
+def load_raw_hex(fif_file):
+    """
+    Загружает метаданные для конкретного FIF-файла гексагона без диалогового окна.
+    Возвращает кортеж в том же формате, что и load_raw_bdf:
+    (ftype, subject, preamplifier, dummy, short, file_path)
+    """
+    file_path = Path(fif_file)
+    if not file_path.exists():
+        raise FileNotFoundError(f"FIF файл гексагона не найден: {file_path}")
+
+    ftype = file_path.suffix.lower()
+    s = file_path.stem
+
+    m_subj = re.search(r'S(\d+)', s)
+    subject = f"S{m_subj.group(1)}" if m_subj else 'S_not_defined'
+
+    preamplifier = 'preamplifier' if 'preamplifier' in s else ' '
+    short = 'short' if 'short' in s else ' '
+
+    if 'dummy' in s:
+        dummy = 'dummy'
+        subject = 'hardware noise'
+    else:
+        dummy = ' '
+
+    print(f"Loaded hex FIF: {file_path.name} ({subject})")
+    cfg.output_dir = file_path.parent / 'output' / getattr(cfg, 'target_node', '')
+    cfg.output_dir.mkdir(parents=True, exist_ok=True)
+
+    return ftype, subject, preamplifier, dummy, short, file_path
 
 def make_save_epochs_bad_annotations(orig_epochs, drop_idx,  fname):
     """

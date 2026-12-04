@@ -4,7 +4,7 @@ import threading
 from datetime import datetime
 import matplotlib.pyplot as plt
 import config as cfg
-from functions import (load_raw_bdf, load_stim, process_plot_filt, save_pdf, show_progress)
+from functions import (load_raw_bdf, load_stim, load_raw_hex, load_stim_hex, process_plot_filt, save_pdf, show_progress)
 
 def main():
     parser = argparse.ArgumentParser(description='FFR data processing')
@@ -30,6 +30,9 @@ def main():
                         help='Difference threshold in µV (default: 25 µV). Valid range: 25 - 100')
     parser.add_argument('--N', type=int, required=True,
                         help='Number of averages. Valid range: 100-4000')
+    parser.add_argument('--hex', type=str, default=None, help='Путь к FIF-файлу гексагона')
+    parser.add_argument('--stim', type=str, default=None, help='Путь к WAV-файлу стимула')
+
     args = parser.parse_args()
 
     # Validation of parameter ranges
@@ -58,8 +61,12 @@ def main():
 
     base_path  = cfg.base_path
 
-    ftype, subject, preamplifier, dummy, short, fpath_data = load_raw_bdf(base_path)
-    fname_stim = load_stim(base_path)
+    if args.hex:
+        ftype, subject, preamplifier, dummy, short, fpath_data = load_raw_hex(args.hex)
+        fname_stim = load_stim_hex(fpath_data.parent, stim_file=args.stim)
+    else:
+        ftype, subject, preamplifier, dummy, short, fpath_data = load_raw_bdf(cfg.base_path)
+        fname_stim = load_stim(cfg.base_path)
 
     print(f"Parameters of FFR data processing:")
     print(f"  Stim file name: {fname_stim}")
