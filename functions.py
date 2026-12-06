@@ -1439,7 +1439,7 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
 
     return data_slice, freq_slice
 
-def plot_mse(ax, mse, N):
+def plot_mse(ax, fname, mse, N):
 
     ax.plot(N, mse, color='black', marker='o', markersize=8)
     ax.set_xlabel('N averages')
@@ -1448,6 +1448,8 @@ def plot_mse(ax, mse, N):
     ax.set_yticks([0, 0.3])
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
+
+    save_mse_to_pdf(ax, fname, dpi=300)
 
 def plot_spectra_with_freq_vals(ax, spectra_corr,  y_top, freq_slice, data_slice):
     """
@@ -1698,8 +1700,6 @@ def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fm
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
         ax.tick_params(axis='x', labelsize=8)
         ax.grid(True, linestyle=':', alpha=0.6)
-        plt.tight_layout()
-
     if save_spectra:
         save_spectra_to_pdf(ax, fname, suffix= 'STIM_WAV', dpi=300)
 
@@ -1965,13 +1965,13 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         if cfg.mse:
             psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.fname_edf,0, grand_average, cfg.fmin, cfg.fmax, 32, plot=0, save_spectra=0)
             mse = compute_mse(psds_ffr, psds_stim)
-            plot_mse(ax6, mse, n)
+            plot_mse(ax6, cfg.fname_edf, mse, n)
         else:
             plot_snr(ax6, snr, n)
 
     ax5.set_title(f'Waveform stim/FFR correlation with lag {cfg.min_lag_ms}-{cfg.max_lag_ms} ms', fontsize=12)
     if cfg.mse:
-        ax6.set_title(f'MSE', fontsize=12)
+        ax6.set_title(f'MSE (Фильтр: {cfg.fmin:g}–{cfg.fmax:g}Hz)', fontsize=12)
     else:
         ax6.set_title(f'Signal to Noise Ratio', fontsize=12)
 
@@ -2344,6 +2344,52 @@ def show_progress(steps, delay, width=20):
         print('.', end='', flush=True)
         time.sleep(delay)
     print('Done!')
+
+def save_mse_to_pdf(ax, fname, dpi=300):
+    """
+    Copies the already drawn MSE plot (lines, ticks, labels, and grid)
+    from the ax subplot and saves it to a PDF half the size of an A4 page (210 x 148.5 mm).
+    """
+    stem = Path(fname).stem
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    fname_pdf = Path(cfg.output_dir) / f"{tail}_{cfg.operation}_mse.pdf"
+    fname_pdf.parent.mkdir(parents=True, exist_ok=True)
+
+    # Half of A4 (width 210 mm, height 148.5 mm)
+    fig_half_a4, ax_pdf = plt.subplots(figsize=(210.0 / 25.4, 148.5 / 25.4), dpi=dpi)
+
+    # Copy plotted lines
+    for line in ax.get_lines():
+        ax_pdf.plot(
+            line.get_xdata(),
+            line.get_ydata(),
+            color=line.get_color(),
+            linestyle=line.get_linestyle(),
+            linewidth=line.get_linewidth(),
+            marker=line.get_marker(),
+            markersize=line.get_markersize(),
+            alpha=line.get_alpha(),
+            zorder=line.get_zorder(),
+        )
+
+    ax_pdf.set_xlim(ax.get_xlim())
+    ax_pdf.set_ylim(ax.get_ylim())
+    ax_pdf.set_xticks(ax.get_xticks())
+    ax_pdf.set_yticks(ax.get_yticks())
+    ax_pdf.set_xlabel(ax.get_xlabel(), fontsize=11)
+    ax_pdf.set_ylabel(ax.get_ylabel(), fontsize=11)
+    ax_pdf.tick_params(axis='both', which='both', labelsize=10)
+
+    line1 = f"{cfg.operation} MSE (Фильтр: {cfg.fmin:g}–{cfg.fmax:g}Hz)"
+    line2 = f"{tail}"
+    ax_pdf.set_title(line1, loc='right', fontsize=10, pad=18)
+    ax_pdf.set_title(line2, loc='left', fontsize=10, pad=6)
+    ax_pdf.grid(True, which='both', linestyle='--', alpha=0.5)
+
+    fig_half_a4.tight_layout()
+    fig_half_a4.savefig(fname_pdf, format='pdf', dpi=dpi)
+    plt.close(fig_half_a4)
+    print(f'Saved MSE -> {fname_pdf}')
 
 def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
     """
