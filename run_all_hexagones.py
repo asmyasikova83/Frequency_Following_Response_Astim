@@ -67,7 +67,7 @@ base_args = [
     '--fmax', '2000',
     '--tmin', '-100',
     '--tmax', '300',
-    '--N', '4000',
+    '--N', '400',
 ]
 
 original_config_text = re.sub(
@@ -76,6 +76,18 @@ original_config_text = re.sub(
     config_path.read_text(encoding='utf-8'),
     flags=re.MULTILINE,
 )
+
+# Выставляем mse = 1, substraction = 1 и hexagone = 1 на уровне всего прогона
+base_config_text = original_config_text
+for flag_name in ('mse', 'substraction', 'hexagone'):
+    base_config_text, cnt = re.subn(
+        rf"^{flag_name}\s*=\s*\d+",
+        f"{flag_name} = 1",
+        base_config_text,
+        flags=re.MULTILINE,
+    )
+    if cnt == 0:
+        raise RuntimeError(f"В файле config.py не найдена строка вида: {flag_name} = ...")
 
 mse = {}  # словарь {имя_узла: значение_MSE}
 
@@ -89,7 +101,7 @@ try:
         updated_text, count = re.subn(
             r"^target_node\s*=\s*['\"][^'\"]+['\"]",
             f"target_node = '{node}'",
-            original_config_text,
+            base_config_text,
             count=1,
             flags=re.MULTILINE,
         )
@@ -123,7 +135,7 @@ try:
 
 finally:
     config_path.write_text(original_config_text, encoding='utf-8')
-    print("\nГотово! Исходный config.py восстановлен без output_dir.")
+    print("\nГотово! Исходный config.py восстановлен.")
 
 # Расчёт среднего и вывод отсортированных результатов (по возрастанию MSE)
 if mse:
