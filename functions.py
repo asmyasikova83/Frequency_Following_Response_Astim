@@ -220,12 +220,20 @@ def compute_mse(psds_ffr, psds_stim):
     """
     Function to compute mean square error of psd of F1
     """
-    psds_ffr_norm = psds_ffr / np.max(psds_ffr)
-    psds_stim_norm = psds_stim / np.max(psds_stim)
+    max_ffr = float(np.max(psds_ffr))
+    max_stim = float(np.max(psds_stim))
+
+    psds_ffr_norm = psds_ffr / max_ffr if max_ffr > 0 else np.zeros_like(psds_ffr)
+    psds_stim_norm = psds_stim / max_stim if max_stim > 0 else np.zeros_like(psds_stim)
 
     diff = psds_ffr_norm - psds_stim_norm
     sq_diff = diff ** 2
-    mse = np.mean(sq_diff)
+    mse = float(np.mean(sq_diff))
+
+    out_dir = Path(cfg.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fpath = out_dir / 'mse.txt'
+    fpath.write_text(f"{mse:.10g}\n", encoding='utf-8')
 
     return mse
 
@@ -2248,7 +2256,6 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
         # ==========================================
 
         fig.set_size_inches(target_width_inches, target_height_inches)
-        plt.tight_layout(pad=0.1)
         fig.savefig(
             temp_plot_pdf,
             dpi=300,

@@ -1,61 +1,97 @@
-import os
+from pathlib import Path
 import mne
 
+# 1. Mapping table: electrode name -> BDF channel number
+NAME_TO_NUM = {
+    'Cz': '8',
+    # Ring I (9–14)
+    'I1': '9', 'I2': '10', 'I3': '11', 'I4': '12', 'I5': '13', 'I6': '14',
+    # Ring K (15–26)
+    'K1': '15', 'K2': '16', 'K3': '17', 'K4': '18', 'K5': '19', 'K6': '20',
+    'K7': '21', 'K8': '22', 'K9': '23', 'K10': '24', 'K11': '25', 'K12': '26',
+    # Ring L (27–44)
+    'L1': '27', 'L2': '28', 'L3': '29', 'L4': '30', 'L5': '31', 'L6': '32',
+    'L7': '33', 'L8': '34', 'L9': '35', 'L10': '36', 'L11': '37', 'L12': '38',
+    'L13': '39', 'L14': '40', 'L15': '41', 'L16': '42', 'L17': '43', 'L18': '44',
+    # Ring E (45–68)
+    'E1': '45', 'E2': '46', 'E3': '47', 'E4': '48', 'E5': '49', 'E6': '50',
+    'E7': '51', 'E8': '52', 'E9': '53', 'E10': '54', 'E11': '55', 'E12': '56',
+    'E13': '57', 'E14': '58', 'E15': '59', 'E16': '60', 'E17': '61', 'E18': '62',
+    'E19': '63', 'E20': '64', 'E21': '65', 'E22': '66', 'E23': '67', 'E24': '68',
+}
 
-#ch_name =  ['Fp1 (2)-CVII (70', 'F7 (3)-CVII (70)', 'Fp2 (5)-CVII (70', 'F8 (6)-CVII (70)']
-#ch_name =  ['Cz (8)-CVII (70)']
-ch_name = ['8', '4', '7'] #Cz, M1, M2
-#ch_name = ['1', '4', '7']  #Fpz, M1, M2
-#ch_name = ['4', '7', '8', '9', '10', '11', '12', '13', '14'] #Cz + inner circle
+# 2. Ring nodes and their 6 surrounding electrodes
+RING_STENCILS = {
+    'Cz':  ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'],
+    # Ring I
+    'I1':  ['I2', 'I6', 'Cz', 'K1', 'K2', 'K12'],
+    'I2':  ['I1', 'I3', 'Cz', 'K2', 'K3', 'K4'],
+    'I3':  ['I2', 'I4', 'Cz', 'K4', 'K5', 'K6'],
+    'I4':  ['I3', 'I5', 'Cz', 'K6', 'K7', 'K8'],
+    'I5':  ['I4', 'I6', 'Cz', 'K8', 'K9', 'K10'],
+    'I6':  ['I1', 'I5', 'Cz', 'K10', 'K11', 'K12'],
+    # Ring K
+    'K1':  ['I1', 'K2', 'K12', 'L1', 'L2', 'L18'],
+    'K2':  ['I1', 'I2', 'K1', 'K3', 'L2', 'L3'],
+    'K3':  ['I2', 'K2', 'K4', 'L3', 'L4', 'L5'],
+    'K4':  ['I2', 'I3', 'K3', 'K5', 'L5', 'L6'],
+    'K5':  ['I3', 'K4', 'K6', 'L6', 'L7', 'L8'],
+    'K6':  ['I3', 'I4', 'K5', 'K7', 'L8', 'L9'],
+    'K7':  ['I4', 'K6', 'K8', 'L9', 'L10', 'L11'],
+    'K8':  ['I4', 'I5', 'K7', 'K9', 'L11', 'L12'],
+    'K9':  ['I5', 'K8', 'K10', 'L12', 'L13', 'L14'],
+    'K10': ['I5', 'I6', 'K9', 'K11', 'L14', 'L15'],
+    'K11': ['I6', 'K10', 'K12', 'L15', 'L17', 'L16'],
+    'K12': ['I1', 'I6', 'K1', 'L18', 'L17', 'K11'],
+    # Ring L
+    'L1':  ['K1', 'L2', 'L18', 'E1', 'E2', 'E24'],
+    'L2':  ['K1', 'K2', 'L1', 'L3', 'E2', 'E3'],
+    'L3':  ['K2', 'K3', 'L2', 'L4', 'E3', 'E4'],
+    'L4':  ['K3', 'L3', 'L5', 'E4', 'E5', 'E6'],
+    'L5':  ['K3', 'K4', 'L4', 'L6', 'E6', 'E7'],
+    'L6':  ['K4', 'K5', 'L5', 'L7', 'E7', 'E8'],
+    'L7':  ['K5', 'L6', 'L8', 'E8', 'E9', 'E10'],
+    'L8':  ['K5', 'K6', 'L7', 'L9', 'E10', 'E11'],
+    'L9':  ['K6', 'K7', 'L8', 'L10', 'E11', 'E12'],
+    'L10': ['K7', 'L9', 'L11', 'E12', 'E13', 'E14'],
+    'L11': ['K7', 'K8', 'L10', 'L12', 'E14', 'E15'],
+    'L12': ['K8', 'K9', 'L11', 'L13', 'E15', 'E16'],
+    'L13': ['K9', 'L12', 'L14', 'E16', 'E17', 'E18'],
+    'L14': ['K9', 'K10', 'L13', 'L15', 'E18', 'E19'],
+    'L15': ['K10', 'K11', 'L14', 'L16', 'E19', 'E20'],
+    'L16': ['K11', 'L15', 'L17', 'E20', 'E21', 'E22'],
+    'L17': ['K11', 'K12', 'L18', 'L16', 'E22', 'E23'],
+    'L18': ['K1', 'K12', 'L1', 'L17', 'E24', 'E23'],
+}
 
-"""
-ch_name = ['4',   '7', '8', '9',  '10', '11', '12', '13', '14',
-           '15', '16', '17', '18', '19', '20', '21', '22', '23',
-           '24', '25', '26', '27', '28', '29', '30', '31', '32',
-           '33', '34', '35', '36', '37', '38', '39', '40', '41',
-           '42', '43', '44', '45', '46', '47', '48', '49', '50',
-           '51', '52', '53', '54', '55', '56', '57', '58', '59',
-           '60', '61', '62', '63', '64', '65', '66', '67', '68']
+# AEG channel
+EXTRA_CHS = ['71']
 
+# Put the name and path to the source bfd
+fname = Path(r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\non_filt\Da_20+_raw.bdf')
+out_dir = Path(r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\laplacians')
+out_dir.mkdir(parents=True, exist_ok=True)
 
-ch_name = ['4',   '7', '8', '9',  '10', '11', '12', '13', '14',
-           '15', '16', '17', '18', '19', '20', '21', '22', '23',
-           '24', '25', '26'] #Cz + inner I and K circles
-
-ch_name = ['4',   '7', '8', '9', '15', '27', '45'] # axis Cz+ I1 K1 L1 E1
-
-"""
-#'8' - Cz
-#'4', '7'  - M1 M2
-
-#fname = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\non_filt\Da_base_raw.bdf'
-fname = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\non_filt\Da_20+_raw.bdf'
-#out = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_all_chs_raw.fif'
-#out = (r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\non_filt\raw_fif_4ch.fif')
-#out = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_[Cz, M1, M2].fif'
-#out = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_[Fpz, M1, M2].fif'
-#out = r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_all_chs_raw.fif'
-#out = fr'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_8_68_raw.fif'
-#out = fr'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_8_68_Da+_raw.fif'
-out = fr'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_{ch_name}_Da+_raw.fif'
-
-#Step 1
-
-raw = mne.io.read_raw_bdf(
-    fname,
-    include=ch_name,
-    preload=True,  # Загружаем данные в память сразу
-    verbose=True  # Подробный вывод процесса
+# 3. Load all required electrodes (8–68) plus channel 71 from BDF into memory in a single pass
+all_needed_chs = sorted(
+    set(EXTRA_CHS)
+    | {NAME_TO_NUM[center] for center in RING_STENCILS}
+    | {NAME_TO_NUM[nb] for nbs in RING_STENCILS.values() for nb in nbs},
+    key=int
 )
 
-raw.save(out, overwrite=True)
-"""
+raw_all = mne.io.read_raw_bdf(
+    fname,
+    include=all_needed_chs,
+    preload=True,
+    verbose=True
+)
 
+# 4. Save a separate .fif file for each node of every ring along with AEG channel '71'
+for center_name, neighbor_names in RING_STENCILS.items():
+    ch_list = [NAME_TO_NUM[center_name]] + [NAME_TO_NUM[nb] for nb in neighbor_names] + EXTRA_CHS
+    out_path = out_dir / f"raw_fif_{center_name}_{ch_list}_{fname.stem}.fif"
 
-#Step 2
-raw_fif = mne.io.read_raw_fif(out)
-#raw_fif.plot(block=True)
-raw_fif.load_data()
-data = raw_fif.get_data()
-print(" raw_selected", data)
-"""
+    raw_sub = raw_all.copy().pick(ch_list)
+    raw_sub.save(out_path, overwrite=True, verbose=False)
+    print(f"Сохранено [{center_name}]: {ch_list} -> {out_path.name}")

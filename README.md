@@ -84,12 +84,71 @@ Example call:
 
 For a detailed description of the arguments, see the help message, which can be shown by running with the -h flag.
 
+## Laplacian FFR (hexagone)
+
+## 1.How to derive .fif data for laplacian FFR analysis
+
+This script `save_raw_fif.py` extracts raw electrode subsets from a multi-channel `.bdf` recording and exports individual `.fif` files required for surface Laplacian (hexagonal stencil) FFR processing.
+It maps electrode names across concentric scalp rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`,`E1–E24`) to their corresponding BDF channel numbers (`8–68`). 
+To optimize disk I/O, the script loads all required EEG channels together with the auxiliary acoustic stim channel (`71`) into memory in a single pass. 
+It then iterates over all 37 stencil nodes, picks the central electrode, its 6 surrounding neighbors, and acoustic stim channel `71` (8 channels per file),
+and saves each subset to the `laplacians/` output directory using the naming convention `raw_fif_<NODE>_['...']_<SOURCE>.fif`.
+
+Example call:  
+
+            python .\utls\save_raw_fif.py
+
+Key configuration parameters defined inside the script:
+
+- `NAME_TO_NUM`: dictionary mapping electrode labels (`Cz`, `I*`, `K*`, `L*`, `E*`) to BDF channel indices (`8–68`)
+- `RING_STENCILS`: dictionary defining the 6 surrounding neighbor electrodes for each of the 37 target nodes
+- `EXTRA_CHS`: auxiliary channels appended to every output file (default: acoustic stim channel `['71']`)
+- `fname`: path to the input raw `.bdf` file
+- `out_dir`: destination directory for the generated `.fif` files
+
+## 2.Preprocessing and visualization of laplacian FFR (hexagone)
+
+Script `run_all_hexagones.py` automates batch processing and visualization of surface Laplacian (hexagonal stencil) FFR across all concentric electrode rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`). 
+
+The user interactively selects a data directory containing hexagon `.fif` files (named `raw_fif_<NODE>_['...']_*.fif`) and the associated `.wav` stimulus file (one `.wav` file wirth the associate .fif files). 
+For each detected node, the script automatically updates `target_node` in `config.py`, invokes `command_line_ffr.py` with the `--hex` and `--stim` flags, and saves the generated PDFs and metrics into a dedicated subfolder 
+(`output/<NODE>/`). After completing all runs, it restores the original `config.py`, reads `mse.txt` from each node's folder, computes the mean MSE across all hexagons, and prints the nodes sorted in ascending order of MSE.
+
+Example call:  
+
+           python run_all_hexagones.py
+
+Default processing parameters passed to `command_line_ffr.py` inside the script:
+
+--TS: 250 (stimulus latency, ms)
+
+
+--TP: 150 (interstimulus interval / pause latency, ms)
+
+
+--fmin: 100 (lower cutoff frequency for filtering, Hz)
+
+
+--fmax: 2000 (upper cutoff frequency for filtering, Hz)
+
+
+--tmin: -100 (lower boundary of the time window, ms)
+
+
+--tmax: 300 (upper boundary of the time window, ms)
+
+
+--N: 4000 (number of stimulus repetitions)
+
+For a detailed description of the underlying processing arguments, see the help message of the core script by running `python command_line_ffr.py -h`.
+
 ## Requirements:
 
             matplotlib==3.8.4
             mne==1.12.1
             numpy==2.3.4
             pandas==2.3.3
+            pyedflib==0.1.42
             pypdf==6.13.1
             reportlab==4.5.1
             scipy==1.16.3

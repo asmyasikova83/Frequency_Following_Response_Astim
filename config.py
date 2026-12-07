@@ -37,8 +37,8 @@ if dummy:
     raw = 0
 mse = 1
 
-substraction = 1
-hexagone = 1
+substraction = 0
+hexagone = 0
 if hexagone:
     raw = 1
 else:
@@ -111,6 +111,7 @@ RING_STENCILS = {
     'L18': ['K1', 'K12', 'L1', 'L17', 'E24', 'E23'],
 }
 
+# AEG channnel
 EXTRA_CHS = ['71']
 
 # 3. Полный словарь маппинга для всех 37 узлов лапласиана (и номера, и имена)
@@ -130,7 +131,7 @@ for node_name, neighbors in RING_STENCILS.items():
         'aeg_names': [NUM_TO_NAME.get(ch, ch) for ch in EXTRA_CHS],
     }
 
-target_node = 'L2'
+target_node = 'K3'
 use_names = False  # True -> имена ('I2', 'I4'...), False -> номера BDF ('10', '12'...)
 
 if hexagone:

@@ -4,14 +4,13 @@ import subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog
+import numpy as np
 import config as cfg
 
-# Пути к скриптам проекта
 project_dir = Path(__file__).resolve().parent
 config_path = project_dir / 'config.py'
 target_script = project_dir / 'command_line_ffr.py'
 
-# 1. Запрашиваем директорию с данными один раз
 root = tk.Tk()
 root.withdraw()
 selected_dir = filedialog.askdirectory(
@@ -26,7 +25,6 @@ if not selected_dir:
 
 data_dir = Path(selected_dir)
 
-# 2. Ищем WAV-файл стимула в выбранной директории
 wav_files = list(dict.fromkeys(sorted(data_dir.glob('*.wav')) + sorted(data_dir.glob('*.WAV'))))
 if len(wav_files) == 0:
     raise FileNotFoundError(f"В папке {data_dir} не найден ни один .wav файл стимула.")
@@ -47,7 +45,6 @@ else:
 
 print(f"Выбран стимул: {stim_path.name}")
 
-# 3. Ищем все файлы гексагонов вида raw_fif_<NODE>_['...']_...fif
 fif_files = sorted(data_dir.glob('raw_fif_*_*.fif'))
 tasks = []
 for f in fif_files:
@@ -70,16 +67,17 @@ base_args = [
     '--fmax', '2000',
     '--tmin', '-100',
     '--tmax', '300',
-    '--N', '400',
+    '--N', '4000',
 ]
 
-# Читаем исходный config.py и сразу убираем возможный хвост с output_dir от прошлых запусков
 original_config_text = re.sub(
     r"\n?^output_dir\s*=.*$",
     "",
     config_path.read_text(encoding='utf-8'),
     flags=re.MULTILINE,
 )
+
+mse = {}  # словарь {имя_узла: значение_MSE}
 
 try:
     for i, (node, fif_path) in enumerate(tasks, start=1):
@@ -88,7 +86,6 @@ try:
 
         print(f"\n[{i}/{len(tasks)}] Узел: {node} | Папка: {node_out_dir}")
 
-        # Обновляем только target_node в config.py (output_dir не трогаем)
         updated_text, count = re.subn(
             r"^target_node\s*=\s*['\"][^'\"]+['\"]",
             f"target_node = '{node}'",
@@ -101,7 +98,6 @@ try:
 
         config_path.write_text(updated_text, encoding='utf-8')
 
-        # Вызываем command_line_ffr.py
         cmd = (
             [sys.executable, str(target_script)]
             + base_args
@@ -111,7 +107,40 @@ try:
 
         if result.returncode != 0:
             print(f"[ОШИБКА] Узел {node} завершился с кодом {result.returncode}")
+            continue
+
+        # Считываем MSE из mse.txt (работает как для голого числа, так и для строки вида 'MSE: 0.0123')
+        mse_path = node_out_dir / 'mse.txt'
+        if mse_path.exists():
+            raw_text = mse_path.read_text(encoding='utf-8').strip()
+            nums = re.findall(r'[-+]?\d*\.\d+(?:[eE][-+]?\d+)?|[-+]?\d+(?:[eE][-+]?\d+)?', raw_text)
+            if nums:
+                mse[node] = float(nums[-1])
+            else:
+                print(f"[ПРЕДУПРЕЖДЕНИЕ] В файле {mse_path} не найдено числовое значение.")
+        else:
+            print(f"[ПРЕДУПРЕЖДЕНИЕ] Файл не найден: {mse_path}")
 
 finally:
     config_path.write_text(original_config_text, encoding='utf-8')
     print("\nГотово! Исходный config.py восстановлен без output_dir.")
+
+# Расчёт среднего и вывод отсортированных результатов (по возрастанию MSE)
+if mse:
+    mean_mse = float(np.mean(list(mse.values())))
+    print(f"\nmean_mse: {mean_mse:.6g}")
+
+    sorted_mse = sorted(mse.items(), key=lambda item: item[1])  # [(node, val), ...] по возрастанию
+
+    print("\nMSE по узлам (по возрастанию):")
+    print(f"{'Узел':<10}{'MSE':>15}")
+    print("-" * 25)
+    for node_name, val in sorted_mse:
+        print(f"{node_name:<10}{val:>15.6g}")
+
+    min_node, min_val = sorted_mse[0]
+    max_node, max_val = sorted_mse[-1]
+    print(f"\nНаименьший MSE: {min_node} ({min_val:.6g})")
+    print(f"Наибольший MSE: {max_node} ({max_val:.6g})")
+else:
+    print("\nНе удалось считать ни одного значения MSE.")
