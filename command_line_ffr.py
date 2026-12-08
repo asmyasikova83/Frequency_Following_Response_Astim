@@ -44,10 +44,10 @@ def main():
         parser.error('argument --tmin: value must be in range -300 to 0 ms')
     if not (100 <= args.tmax <= 800):
         parser.error('argument --tmax: value must be in range 100 to 800 ms')
-    if not (1 <= args.fmin  <= 800):
-        parser.error('argument --fmin: value must be in range from 70 Hz')
+    if not (1 <= args.fmin  <= 2000):
+        parser.error('argument --fmin: value must be in range from 1 - 2000 Hz')
     if not (150 <= args.fmax <= 3000):
-        parser.error('argument --fmax: value must be in range 70 to 100 Hz')
+        parser.error('argument --fmax: value must be in range 150 to 3000 Hz')
     if not (1 <= args.order <= 100):
         parser.error('argument --order: value must be in range 1 to 100')
     if not (25 <= args.amp_threshold <= 100):
