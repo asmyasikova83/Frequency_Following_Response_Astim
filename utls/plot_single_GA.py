@@ -2,8 +2,8 @@ import mne
 import matplotlib.pyplot as plt
 from functions import import_fif, extract_n_events, select_events, compute_GA,plot_GA
 
-ch_name = ['4',   '7', '8', '9', '15', '27', '45'] # axis Cz+ I1 K1 L1 E1
-#ch_name = ['10']
+#ch_name = ['4',   '7', '8', '9', '15', '27', '45'] # axis Cz+ I1 K1 L1 E1
+ch_name = ['10']
 ref_chs = ['4', '7']
 n_6low = [2000]
 n_7low = [2000]
@@ -18,7 +18,8 @@ info = mne.create_info(
 
 
 fname = fr'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\raw_fif_{ch_name}_raw.fif'
-label_6, label_7, raw_selected, raw = import_fif(ch_name, ref_chs, fname)
+
+label_6, label_7, raw_selected, raw = import_fif(fname, ch_name)
 events, event_dict = mne.events_from_annotations(raw)
 
 available_6low, selected_events_6low, selected_indices_6low = extract_n_events(
