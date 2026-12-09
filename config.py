@@ -38,7 +38,7 @@ if dummy:
 mse = 1
 
 substraction = 0
-hexagone = 0
+hexagone = 1
 if hexagone:
     raw = 1
 else:
@@ -132,21 +132,14 @@ for node_name, neighbors in RING_STENCILS.items():
     }
 
 target_node = 'K3'
-use_names = False  # True -> имена ('I2', 'I4'...), False -> номера BDF ('10', '12'...)
 
 if hexagone:
     node_cfg = LAPLACIAN_MAPPING[target_node]
-    if use_names:
-        laplacian_chs = node_cfg['laplacian_names']
-        ref_chs = node_cfg['ref_names']
-        aeg_ch = node_cfg['aeg_names']
-    else:
-        laplacian_chs = node_cfg['laplacian_nums']
-        ref_chs = node_cfg['ref_nums']
-        aeg_ch = node_cfg['aeg_nums']
+    laplacian_chs = node_cfg['laplacian_nums']
+    ref_chs = node_cfg['ref_nums']
+    aeg_ch = node_cfg['aeg_nums']
     ch_name = ref_chs
 else:
-    laplacian_chs = []
     aeg_ch = ['71']
     ref_chs = [' ']
     ch_name = ['Fp1-Fp2']

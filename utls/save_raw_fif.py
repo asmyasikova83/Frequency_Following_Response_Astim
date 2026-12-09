@@ -1,4 +1,7 @@
+import sys
 from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog
 import mne
 
 # 1. Mapping table: electrode name -> BDF channel number
@@ -67,31 +70,80 @@ RING_STENCILS = {
 # AEG channel
 EXTRA_CHS = ['71']
 
-# Put the name and path to the source bfd
-fname = Path(r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\non_filt\Da_20+_raw.bdf')
-out_dir = Path(r'\\MCSSERVER\DB Temp\physionet.org\FFR\data\FFR_diamond\laplacians')
-out_dir.mkdir(parents=True, exist_ok=True)
 
-# 3. Load all required electrodes (8–68) plus channel 71 from BDF into memory in a single pass
-all_needed_chs = sorted(
-    set(EXTRA_CHS)
-    | {NAME_TO_NUM[center] for center in RING_STENCILS}
-    | {NAME_TO_NUM[nb] for nbs in RING_STENCILS.values() for nb in nbs},
-    key=int
-)
+def extract_hexagone_fifs(base_dir: Path | None = None) -> Path:
+    """
+    Prompts the user to select a folder containing a source .bdf file (starting from Desktop),
+    creates a 'laplacians' subfolder inside it, and saves individual hexagon .fif files there.
+    """
+    if base_dir is None:
+        desktop = Path.home() / 'Desktop'
+        base_dir = desktop if desktop.exists() else Path.home()
 
-raw_all = mne.io.read_raw_bdf(
-    fname,
-    include=all_needed_chs,
-    preload=True,
-    verbose=True
-)
+    root = tk.Tk()
+    root.withdraw()
+    selected_dir = filedialog.askdirectory(
+        initialdir=str(base_dir),
+        title="Выберите папку с исходным .bdf файлом",
+    )
+    root.destroy()
 
-# 4. Save a separate .fif file for each node of every ring along with AEG channel '71'
-for center_name, neighbor_names in RING_STENCILS.items():
-    ch_list = [NAME_TO_NUM[center_name]] + [NAME_TO_NUM[nb] for nb in neighbor_names] + EXTRA_CHS
-    out_path = out_dir / f"raw_fif_{center_name}_{ch_list}_{fname.stem}.fif"
+    if not selected_dir:
+        print("Выбор папки отменён.")
+        sys.exit(0)
 
-    raw_sub = raw_all.copy().pick(ch_list)
-    raw_sub.save(out_path, overwrite=True, verbose=False)
-    print(f"Сохранено [{center_name}]: {ch_list} -> {out_path.name}")
+    data_dir = Path(selected_dir)
+
+    # Search for .bdf files in the selected directory
+    bdf_files = list(dict.fromkeys(sorted(data_dir.glob('*.bdf')) + sorted(data_dir.glob('*.BDF'))))
+    if len(bdf_files) == 0:
+        raise FileNotFoundError(f"В папке {data_dir} не найден ни один .bdf файл.")
+    elif len(bdf_files) == 1:
+        fname = bdf_files[0]
+    else:
+        root = tk.Tk()
+        root.withdraw()
+        chosen_bdf = filedialog.askopenfilename(
+            initialdir=str(data_dir),
+            title="Найдено несколько .bdf — выберите исходный файл",
+            filetypes=[("BioSemi BDF", "*.bdf *.BDF")],
+        )
+        root.destroy()
+        if not chosen_bdf:
+            sys.exit(0)
+        fname = Path(chosen_bdf)
+
+    print(f"Выбран файл: {fname}")
+
+    out_dir = data_dir / 'laplacians'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Выходная директория: {out_dir}")
+
+    # 3. Load all required electrodes (8–68) plus channel 71 from BDF into memory in a single pass
+    all_needed_chs = sorted(
+        set(EXTRA_CHS)
+        | {NAME_TO_NUM[center] for center in RING_STENCILS}
+        | {NAME_TO_NUM[nb] for nbs in RING_STENCILS.values() for nb in nbs},
+        key=int
+    )
+
+    raw_all = mne.io.read_raw_bdf(
+        fname,
+        include=all_needed_chs,
+        preload=True,
+        verbose=True
+    )
+
+    # 4. Save a separate .fif file for each node of every ring along with AEG channel '71'
+    for center_name, neighbor_names in RING_STENCILS.items():
+        ch_list = [NAME_TO_NUM[center_name]] + [NAME_TO_NUM[nb] for nb in neighbor_names] + EXTRA_CHS
+        out_path = out_dir / f"raw_fif_{center_name}_{ch_list}_{fname.stem}.fif"
+
+        raw_sub = raw_all.copy().pick(ch_list)
+        raw_sub.save(out_path, overwrite=True, verbose=False)
+        print(f"Сохранено [{center_name}]: {ch_list} -> {out_path.name}")
+
+    return out_dir
+
+if __name__ == '__main__':
+    extract_hexagone_fifs()

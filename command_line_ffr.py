@@ -130,7 +130,8 @@ def main():
         3, 2,
         figsize=(6, 12),
         gridspec_kw={
-            'width_ratios': [1, 1.5],  # 1-й столбик уже, 2-й в 1.5 раза шире (общая ширина 6 дюймов сохраняется)
+            # 1st column narrower, 2nd 1.5x wider (total width of 6 inches is preserved)
+            'width_ratios': [1, 1.2],
             'hspace': 0.45,
             'wspace': 0.30,
             'top': 0.94,

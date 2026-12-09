@@ -51,6 +51,7 @@ n_fft = cfg.n_fft
 n_per_seg = cfg.n_per_seg
 n_overlap = cfg.n_overlap
 freq_res = cfg.freq_res
+ch_label = cfg.target_node if getattr(cfg, 'hexagone', False) else cfg.ch_name
 
 def add_triggers(stimulus, sin_tone, inv, sample_rate):
     """
@@ -216,9 +217,9 @@ def compute_GA(epochs, tmin):
 
     return grand_average,  epochs, snr
 
-def compute_mse(psds_ffr, psds_stim):
+def compute_mse(psds_ffr, psds_stim, n_avg=None):
     """
-    Function to compute mean square error of psd of F1
+    Function to compute mean square error of FFR and stim psds
     """
     max_ffr = float(np.max(psds_ffr))
     max_stim = float(np.max(psds_stim))
@@ -233,7 +234,13 @@ def compute_mse(psds_ffr, psds_stim):
     out_dir = Path(cfg.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     fpath = out_dir / 'mse.txt'
-    fpath.write_text(f"{mse:.10g}\n", encoding='utf-8')
+
+    if n_avg is not None:
+        mode = 'w' if n_avg == cfg.start else 'a'
+        with open(fpath, mode, encoding='utf-8') as f:
+            f.write(f"N={n_avg}: {mse:.10g}\n")
+    else:
+        fpath.write_text(f"{mse:.10g}\n", encoding='utf-8')
 
     return mse
 
@@ -406,7 +413,7 @@ def epochs_to_pdf(epochs, fname,
     data = np.asarray(epochs.get_data())
     n_ep, n_ch, n_times = data.shape
     sfreq = epochs.info['sfreq']
-    ch_label = next(iter(epochs.ch_names))
+    #ch_label = next(iter(epochs.ch_names))
 
     page_w_mm, page_h_mm = {'A4': (210.0, 297.0)}[page]
     left_margin_mm = max(margins_mm, 16.0)
@@ -646,7 +653,7 @@ def grand_average_to_pdf(evoked, fname,
     ga_data = np.asarray(evoked.get_data())
     n_ch, n_times = ga_data.shape
     sfreq = evoked.info['sfreq']
-    ch_label = next(iter(evoked.ch_names))
+    #ch_label = next(iter(evoked.ch_names))
     tmin = evoked.tmin
 
     page_w_mm, page_h_mm = {'A4': (210.0, 297.0)}[page]
@@ -1016,6 +1023,7 @@ def load_raw_bdf(base_path):
 
     print(f"Loaded: {subject}")
     cfg.output_dir = Path(file_path).parent / 'output'
+    cfg.output_dir.mkdir(parents=True, exist_ok=True)
 
     return ftype, subject, preamplifier, dummy, short, file_path
 
@@ -1106,7 +1114,7 @@ def load_raw_hex(fif_file):
         dummy = ' '
 
     print(f"Loaded hex FIF: {file_path.name} ({subject})")
-    cfg.output_dir = file_path.parent / 'output' / getattr(cfg, 'target_node', '')
+    cfg.output_dir = file_path.parent / 'output' / getattr(cfg, 'target_node', '') / getattr(cfg, 'mse_band', '')
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
 
     return ftype, subject, preamplifier, dummy, short, file_path
@@ -1450,10 +1458,12 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
 def plot_mse(ax, fname, mse, N):
 
     ax.plot(N, mse, color='black', marker='o', markersize=8)
-    ax.set_xlabel('N averages')
-    ax.set_ylabel('MSE, %')
+    ax.set_ylabel('MSE', fontsize=12)
+    ax.set_yticks([0, 0.3, 0.5])
+    ax.set_xlabel('N averages', fontsize=8)
+    ticks = [0, 250, 500, 1000, 2000, 3000, 4000]
+    ax.set_xticks(ticks, labels=[str(t) for t in ticks], fontsize=8)
     ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
-    ax.set_yticks([0, 0.3])
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
@@ -1837,11 +1847,11 @@ def plot_waveform_correlation(ax, r, p_val, N):
         Line2D([0], [0], marker='o', color='w', markerfacecolor='red', markersize=10, label='R insignificant'),
     ]
     ax.legend(handles=legend_elements, loc='best')
-    ax.set_xlabel('N averages', fontsize=8)
     ax.set_ylabel('R value', fontsize=12)
-    ax.set_xticks([0, 500, 1000, 2000, 3000, 4000])
     ax.set_yticks([0, 0.1, 0.3, 0.5, 0.7])
-    ax.tick_params(axis='both', labelsize=8)
+    ax.set_xlabel('N averages', fontsize=8)
+    ticks = [0, 250, 500, 1000, 2000, 3000, 4000]
+    ax.set_xticks(ticks, labels=[str(t) for t in ticks], fontsize=8)
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
@@ -1889,7 +1899,6 @@ def prepare_stim_resp_arrays(resp, stim, tmin):
 
     return n_stim, stim_flat, n_resp, resp_flat
 
-
 def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path, n_6low, n_7low,
                       label_6, label_7, preamplifier, dummy, ts, tmin, tmax,  AMP_THRESHOLD,
                                                                                  TREND_THRESHOLD, DIFF_THRESHOLD,
@@ -1926,7 +1935,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     if cfg.hexagone:
         _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
 
-    ax2.set_title(f'Stimulus spectra ', fontsize=12)
+    ax2.set_title(f'Stimulus spectra', fontsize=12)
 
     # 2d row, 1st col — Grand Average FFR
     ax3 = axes[1, 0]
@@ -1935,13 +1944,13 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     to_GA = False
     plot_GA(grand_average, to_GA, ax3, ts, tmin)
-    ax3.set_title(f'FFR averaged ref {ch_name}', fontsize=12)
+    ax3.set_title(f'{ch_label}: FFR averaged ', fontsize=12)
 
     # 2d row, 2d col — Spectral Amplitude FFR + Noise
     ax4 = axes[1, 1]
     spectra_corr = 1
     _, _ = plot_noise_PSD(ax4, cfg.fname_edf, spectra_corr, grand_average, cfg.fmin, cfg.fmax, padding_factor, plot, save_spectra=1)
-    ax4.set_title(f'FFR Spectra', fontsize=12)
+    ax4.set_title(f' {ch_label}: FFR Spectra', fontsize=12)
 
     ax5 = axes[2, 0]
     ax6 = axes[2, 1]
@@ -1972,14 +1981,14 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         plot_waveform_correlation(ax5, r, p_val, n)
         if cfg.mse:
             psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.fname_edf,0, grand_average, cfg.fmin, cfg.fmax, 32, plot=0, save_spectra=0)
-            mse = compute_mse(psds_ffr, psds_stim)
+            mse = compute_mse(psds_ffr, psds_stim, n_avg=n)
             plot_mse(ax6, cfg.fname_edf, mse, n)
         else:
             plot_snr(ax6, snr, n)
 
-    ax5.set_title(f'Waveform stim/FFR correlation with lag {cfg.min_lag_ms}-{cfg.max_lag_ms} ms', fontsize=12)
+    ax5.set_title(f'Сorrelation: {ch_label} vs Stim', fontsize=12)
     if cfg.mse:
-        ax6.set_title(f'MSE (Фильтр: {cfg.fmin:g}–{cfg.fmax:g}Hz)', fontsize=12)
+        ax6.set_title(f'MSE: {ch_label} vs Stim ({cfg.fmin:g}–{cfg.fmax:g}Hz)', fontsize=12)
     else:
         ax6.set_title(f'Signal to Noise Ratio', fontsize=12)
 
@@ -2108,8 +2117,6 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
     available_6low, available_7low, _, _, _= select_events(n_6low, n_7low, label_6, label_7, events, event_dict)
     total_n = available_6low + available_7low
 
-    #match = re.search(r'N(\d+)', fname_stim)
-
     wav = Path(fname_stim).name
     bdf = Path(fpath_data).name
 
@@ -2139,8 +2146,8 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
             ("Date of EEG recording", eeg_registration),
             ("Total number of events", f'6low {available_6low}, 7low {available_7low}, Total {total_n}'),
             ("Number of epochs in analysis", f'6low , 7low , Total {n_epochs_clean}'),
-            ("Channel name", f"{ch_name}, GND, ref = {cfg.ref_chs}"),
-            ("Mean event time jitter", f'Minimum time jitter {min_jitter} ms, maximum time jitter, ms {max_jitter}  ms' ),
+            ("Channel name", f"{ch_label}, GND, ref = {cfg.ref_chs}"),
+            ("Mean event time jitter", f'Minimum time jitter {min_jitter} ms, maximum time jitter, ms {max_jitter}  ms'),
             ("Stimulus latency (M +- STD)", f'{int(mean_stim)} +- {int(std_stim)} ms'),
             ("Pause (M +- STD)", f' {int(mean_pause)} +- {int(std_pause)} ms'),
         ],
@@ -2148,9 +2155,9 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
             ("EEG Amplifier", "NVX136"),
             ("Audio stimulator", "AStim"),
             ("Earphones", "Anti-radiation 3.5mm Air Acoustic Tube Earpiece Headset"),
-            #("Earphones", "Nicolet Reusable Tubal Insert Phones 300 Ohm (or TIP300)"),
+            # ("Earphones", "Nicolet Reusable Tubal Insert Phones 300 Ohm (or TIP300)"),
             ("Audio delay", "0,76 ms"),
-            #("Preamplifier", "MNSENS-ACP, Gain 500, 16.....3000 Hz"),
+            # ("Preamplifier", "MNSENS-ACP, Gain 500, 16.....3000 Hz"),
             ("EEG recording software", "NeoRec 1.6"),
             ("Report generator", "Project FFR 1 https://github.com/asmyasikova83/Frequency_Following_Response_Astim/tree/main")
         ],
@@ -2159,15 +2166,16 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
             ("Stimuli", f'{stimuli_str}'),
             ("Stimulus latency", f"{TS} ms"),
             ("Pause latency", f"{TP} ms"),
-    ],
+        ],
         "Processing": [
             ("Operation", cfg.operation),
-            ("Number of averages", n_epochs_clean_corr ),
+            ("Number of averages", n_epochs_clean_corr),
             ("Filtering", f"Butterworth {cfg.fmin} - {cfg.fmax} Hz, order {cfg.order}")
         ]
     }
-
-    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_hex_{cfg.hexagone}__{cfg.operation}_ch{ch_name}_N{N}_report.pdf'
+    band_val = getattr(cfg, 'band', None)
+    band_str = f"{cfg.band}_" if getattr(cfg, 'band', None) else ""
+    output_filename = f'FFR_{stim_type}_{subject}_{preamplifier}_hex_{cfg.hexagone}_{band_str}{cfg.operation}_{ch_label}_N{N}_report.pdf'
     output_path = os.path.join(output_dir, output_filename)
 
     temp_table_pdf = os.path.join(output_dir, "temp_table_page.pdf")
@@ -2255,7 +2263,22 @@ def save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subj
         # PDF: 2 page (PLOT)
         # ==========================================
 
+        header_parts = [p for p in (band_val, cfg.operation) if p]
+        header_text = " | ".join(header_parts)
+
         fig.set_size_inches(target_width_inches, target_height_inches)
+
+        if header_text:
+            fig.suptitle(
+                header_text,
+                x=0.04,
+                y=0.99,
+                ha='left',
+                va='top',
+                fontsize=10,
+                color='grey',
+            )
+
         fig.savefig(
             temp_plot_pdf,
             dpi=300,
@@ -2359,6 +2382,7 @@ def save_mse_to_pdf(ax, fname, dpi=300):
     """
     stem = Path(fname).stem
     tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    #band_str = f"{cfg.band}_" if getattr(cfg, 'band', None) else ""
     fname_pdf = Path(cfg.output_dir) / f"{tail}_{cfg.operation}_mse.pdf"
     fname_pdf.parent.mkdir(parents=True, exist_ok=True)
 
@@ -2405,7 +2429,8 @@ def save_spectra_to_pdf(ax, fname, suffix, dpi=300):
     """
     stem = Path(fname).stem
     tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
-    fname_pdf = Path(cfg.output_dir) / f"{tail}_N{cfg.N}_{cfg.operation}_{suffix}_{cfg.fmin}Hz_{cfg.fmax}Hz_spectra.pdf"
+    fname_pdf = Path(
+        cfg.output_dir) / f"{tail}_N{cfg.N}_{cfg.operation}_{suffix}_{cfg.fmin}Hz_{cfg.fmax}Hz_spectra.pdf"
     fname_pdf.parent.mkdir(parents=True, exist_ok=True)
 
     # Half of A4 (width 210 mm, height 148.5 mm)

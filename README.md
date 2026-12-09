@@ -52,8 +52,8 @@ For a detailed description of the arguments, see the help message, which can be 
 
 ## Preprocessing and visualization of FFR
 
-Script command_line_ffr.py creates PDF with a plot of the stimulus, its spectra, grand average of FFR
-and FFR spectra, respectively. Additionally, the correlation coefficient R of stimulus waveform and FFR 
+Script command_line_ffr.py creates PDF with a plot of the stimulus, its spectra (for hexagones AEG spectra), grand average of FFR
+and FFR spectra, respectively. Additionally, the correlation coefficient R of stimulus waveform and FFR
 waveform over averages (computed over averages) is shown. Signal to Noise Ratio in the time interval of formant transition [19.5 44.2] ms
 /DOI: 10.1016/j.heares.2019.107779/ (computed over averages) is displayed.
 Data (bfd/fif) and associated stimuli (wav) are selected interactively.
@@ -82,19 +82,21 @@ Example call:
 
 --N: number of stimulus repetitions
 
-For a detailed description of the arguments, see the help message, which can be shown by running with the -h flag.
+For a detailed description of the underlying processing arguments, see the help message of the core script by running `python command_line_ffr.py -h`.
 
 ## Laplacian FFR (hexagone)
 
 ## 1.How to derive .fif data for laplacian FFR analysis
 
-This script `save_raw_fif.py` extracts raw electrode subsets from a multi-channel `.bdf` recording and exports individual `.fif` files required for surface Laplacian (hexagonal stencil) FFR processing.
-It maps electrode names across concentric scalp rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`,`E1–E24`) to their corresponding BDF channel numbers (`8–68`). 
-To optimize disk I/O, the script loads all required EEG channels together with the auxiliary acoustic stim channel (`71`) into memory in a single pass. 
+This script `save_raw_fif.py` extracts raw electrode subsets from a multi-channel `.bdf` recording and exports individual `.fif` files required for
+surface Laplacian (hexagonal stencil) FFR processing. It prompts the user to select a folder containing a source .bdf file (starting from Desktop),
+creates a 'laplacians' subfolder inside it, and saves individual hexagon .fif files there.
+It maps electrode names across concentric scalp rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`,`E1–E24`) to their corresponding BDF channel numbers (`8–68`)
+To optimize disk I/O, the script loads all required EEG channels together with the auxiliary acoustic stim channel (`71`) into memory in a single pass.
 It then iterates over all 37 stencil nodes, picks the central electrode, its 6 surrounding neighbors, and acoustic stim channel `71` (8 channels per file),
 and saves each subset to the `laplacians/` output directory using the naming convention `raw_fif_<NODE>_['...']_<SOURCE>.fif`.
 
-Example call:  
+Example call:
 
             python .\utls\save_raw_fif.py
 
@@ -108,15 +110,21 @@ Key configuration parameters defined inside the script:
 
 ## 2.Preprocessing and visualization of laplacian FFR (hexagone)
 
-Script `run_all_hexagones.py` automates batch processing and visualization of surface Laplacian (hexagonal stencil) FFR across all concentric electrode rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`). 
+Script `run_all_hexagones_F0_F1_F2.py` automates multi-band batch processing and visualization of surface Laplacian (hexagonal stencil) FFR across all concentric electrode rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`).
 
-The user interactively selects a data directory containing hexagon `.fif` files (named `raw_fif_<NODE>_['...']_*.fif`) and the associated `.wav` stimulus file (one `.wav` file wirth the associate .fif files). 
-For each detected node, the script automatically updates `target_node` in `config.py`, invokes `command_line_ffr.py` with the `--hex` and `--stim` flags, and saves the generated PDFs and metrics into a dedicated subfolder 
-(`output/<NODE>/`). After completing all runs, it restores the original `config.py`, reads `mse.txt` from each node's folder, computes the mean MSE across all hexagons, and prints the nodes sorted in ascending order of MSE.
+### Workflow
+1. Directory & Stimulus Selection. The user interactively selects a data directory containing hexagon `.fif` files (named `raw_fif_<NODE>_['...']_*.fif`) and the associated `.wav` stimulus file (if multiple `.wav` files are present, a file dialog prompts the user to pick one).
+2. Multi-Band Batch Processing. For each detected node, the script runs `command_line_ffr.py` (with `--hex`, `--stim`, and fixed window/averaging parameters: `--TS 250`, `--TP 150`, `--tmin -100`, `--tmax 300`, `--N 4000`) across three target frequency bands:
+   `F0` (100–400 Hz):** Addition mode (`substraction = 0`)
+   `F1` (800–1500 Hz):** Subtraction mode (`substraction = 1`)
+   `F2` (1350–1450 Hz):** Subtraction mode (`substraction = 1`)
+3. Dynamic Configuration & Output Routing. Before each run, `config.py` is temporarily updated (`mse = 1`, `hexagone = 1`, `target_node`, `substraction`, `mse_band`, and `output_dir`). All generated PDFs, plots, and `mse.txt` metrics are saved into band-specific subdirectories (`output/<NODE>/<BAND>/`).
+4. Cleanup & Summary Statistics. Once all runs finish (or if an error occurs), the original `config.py` is automatically restored. Finally, the script reads `mse.txt` for each band, computes the mean, minimum, and maximum MSE across all hexagons, and prints the nodes sorted in ascending order of MSE for `F0`, `F1`, and `F2`.
 
-Example call:  
 
-           python run_all_hexagones.py
+Example call:
+
+           python run_all_hexagones_F0_F1_F2.py
 
 Default processing parameters passed to `command_line_ffr.py` inside the script:
 
@@ -140,7 +148,23 @@ Default processing parameters passed to `command_line_ffr.py` inside the script:
 
 --N: 4000 (number of stimulus repetitions)
 
-For a detailed description of the underlying processing arguments, see the help message of the core script by running `python command_line_ffr.py -h`.
+### Batch Processing for Addition & Subtraction Modes (`run_all_hexagones_add_sub.py`)
+
+Script `run_all_hexagones_add_sub.py` automates batch Laplacian FFR processing across all concentric electrode rings (`Cz`, `I1–I6`, `K1–K12`, `L1–L18`) in a single broadband window (`100–2000 Hz`)
+for both operations **addition** (`substraction = 0`) and **subtraction** (`substraction = 1`) modes.
+
+#### Key Features & Workflow
+1. Interactive Input Selection. It prompts the user via GUI dialog to select the data directory containing hexagon `.fif` files (`raw_fif_<NODE>_['...']_*.fif`) and the `.wav` stimulus file.
+2. Modular Execution (Two Independent Stages):
+   `run_hexagone_calculations()`. Sequentially runs `command_line_ffr.py` (with `--TS 250`, `--TP 150`, `--fmin 100`, `--fmax 2000`, `--tmin -100`, `--tmax 300`, `--N 4000`) for `addition` and `substraction` modes across every detected node.
+    It dynamically updates `config.py` (`target_node`, `substraction`, `output_dir`, `mse_band`), routes all output files into `output/<NODE>/addition/` and `output/<NODE>/substraction/`, renames `mse.txt` to `mse_addition.txt` / `mse_substraction.txt`,
+    and safely restores the original `config.py` afterwards.
+   `print_mse_statistics()`. Independently reads the saved `mse_addition.txt` and `mse_substraction.txt` files from disk without re-running calculations,
+    prints nodes sorted in ascending order of MSE for each operation, identifies the best/worst nodes, and computes the mean MSE per mode as well as the overall combined mean.
+
+Example call:
+
+           python run_all_hexagones_add_sub.py
 
 ## Requirements:
 
