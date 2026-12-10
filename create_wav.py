@@ -26,7 +26,7 @@ def main():
     parser.add_argument('--INV', type=int, required=True,
                             choices=[0, 1], help='Add an inverted (polar) stimuli')
     parser.add_argument('--A', type=float, default=0.8,
-                            choices=[0.03, 0.5, 1.0], help='Choose amplitude of the stimuli')
+                            choices=[0.03, 0.5, 0.8, 1.0], help='Choose amplitude of the stimuli')
     parser.add_argument('--wavfname', type=str, default=' ',
                             help='Choose an examp[le of syllable')
     args = parser.parse_args()
