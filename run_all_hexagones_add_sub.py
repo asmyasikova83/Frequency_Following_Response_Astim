@@ -6,6 +6,8 @@ import tkinter as tk
 from tkinter import filedialog
 import numpy as np
 import config as cfg
+import time
+from datetime import timedelta
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_DIR / 'config.py'
@@ -14,11 +16,11 @@ TARGET_SCRIPT = PROJECT_DIR / 'command_line_ffr.py'
 BASE_ARGS = [
     '--TS', '250',
     '--TP', '150',
-    '--fmin', '100',
+    '--fmin', '500',
     '--fmax', '2000',
     '--tmin', '-100',
     '--tmax', '300',
-    '--N', '600',
+    '--N', '900',
 ]
 
 MODES_CONFIG = [
@@ -246,7 +248,10 @@ def print_mse_statistics(data_dir: Path | None = None):
         print(f"{'=' * 45}")
 
 full_run = 1
+
 if __name__ == '__main__':
+    start_time = time.perf_counter()
+
     if full_run:
         # Option 1: Full cycle (first run the calculations, then print statistics for the same folder)
         chosen_dir = run_hexagone_calculations()
@@ -254,3 +259,7 @@ if __name__ == '__main__':
     else:
         # Option 2: Read and print statistics only without recalculation (uncomment as needed)
         print_mse_statistics()
+
+    elapsed = time.perf_counter() - start_time
+    formatted_time = str(timedelta(seconds=int(elapsed)))
+    print(f"\nВремя выполнения: {elapsed:.2f} сек ({formatted_time})")

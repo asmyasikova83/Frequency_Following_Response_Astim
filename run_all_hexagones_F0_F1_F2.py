@@ -7,6 +7,9 @@ from tkinter import filedialog
 import numpy as np
 import config as cfg
 
+import time
+from datetime import timedelta
+
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_DIR / 'config.py'
 TARGET_SCRIPT = PROJECT_DIR / 'command_line_ffr.py'
@@ -16,14 +19,14 @@ COMMON_ARGS = [
     '--TP', '150',
     '--tmin', '-100',
     '--tmax', '300',
-    '--N', '400',
+    '--N', '800',
 ]
 
 # Three target runs: F0 (addition) and F1, F2 (subtraction)
 RUN_MODES = [
-    {'band': 'F0', 'substraction': 0, 'fmin': '100',  'fmax': '400'},
-    {'band': 'F1', 'substraction': 1, 'fmin': '800',  'fmax': '1500'},
-    {'band': 'F2', 'substraction': 1, 'fmin': '1350', 'fmax': '1450'},
+    #{'band': 'F0', 'substraction': 0, 'fmin': '100',  'fmax': '400'},
+    {'band': 'F1', 'substraction': 1, 'fmin': '900',  'fmax': '1200'},
+    #{'band': 'F2', 'substraction': 1, 'fmin': '1350', 'fmax': '1450'},
 ]
 
 
@@ -183,6 +186,8 @@ def print_summary(all_mse: dict[str, dict[str, float]]) -> None:
 
 
 def main() -> None:
+    start_time = time.perf_counter()
+
     data_dir = select_data_dir()
     stim_path = select_stimulus_wav(data_dir)
     print(f"Выбран стимул: {stim_path.name}")
@@ -240,6 +245,9 @@ def main() -> None:
 
     print_summary(all_mse)
 
+    elapsed = time.perf_counter() - start_time
+    formatted_time = str(timedelta(seconds=int(elapsed)))
+    print(f"\nВремя выполнения: {elapsed:.2f} сек ({formatted_time})")
 
 if __name__ == '__main__':
     main()

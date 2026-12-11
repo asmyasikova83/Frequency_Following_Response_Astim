@@ -37,7 +37,7 @@ if dummy:
     raw = 0
 mse = 1
 
-substraction = 0
+substraction = 1
 hexagone = 1
 if hexagone:
     raw = 1
@@ -131,7 +131,7 @@ for node_name, neighbors in RING_STENCILS.items():
         'aeg_names': [NUM_TO_NAME.get(ch, ch) for ch in EXTRA_CHS],
     }
 
-target_node = 'K3'
+target_node = 'L2'
 
 if hexagone:
     node_cfg = LAPLACIAN_MAPPING[target_node]
@@ -172,8 +172,8 @@ freq_res = 10
 n_fft = 1024
 n_per_seg = 1024
 n_overlap = 512
-step = 500
-start = 100
+step = 200
+start = 200
 n_peaks = 10
 min_freq_gap = 50
 dt_target = 0.035

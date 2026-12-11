@@ -132,8 +132,8 @@ def butter_bandpass_filter(data):
     low = cfg.fmin / nyquist
     high = cfg.fmax / nyquist
     b, a = butter(cfg.order, [low, high], btype='band')
-    #b, a = butter(4, [low, high], btype='band')
     filtered_data = filtfilt(b, a, data)
+
     return filtered_data
 
 def calculate_snr(epochs):
@@ -212,8 +212,8 @@ def compute_GA(epochs, tmin):
 
     fname_operation_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                       ).with_suffix('.edf')
-    save_ga_in_edf_bare(grand_average, fname_operation_edf, cfg.operation, cfg.N)
-    grand_average_to_pdf(grand_average, fname_operation_edf, cfg.operation, cfg.N)
+    #save_ga_in_edf_bare(grand_average, fname_operation_edf, cfg.operation, cfg.N)
+    #grand_average_to_pdf(grand_average, fname_operation_edf, cfg.operation, cfg.N)
 
     return grand_average,  epochs, snr
 
@@ -224,12 +224,13 @@ def compute_mse(psds_ffr, psds_stim, n_avg=None):
     max_ffr = float(np.max(psds_ffr))
     max_stim = float(np.max(psds_stim))
 
-    psds_ffr_norm = psds_ffr / max_ffr if max_ffr > 0 else np.zeros_like(psds_ffr)
-    psds_stim_norm = psds_stim / max_stim if max_stim > 0 else np.zeros_like(psds_stim)
+    psds_ffr_norm = psds_ffr / max_ffr
+    psds_stim_norm = psds_stim / max_stim
 
     diff = psds_ffr_norm - psds_stim_norm
     sq_diff = diff ** 2
-    mse = float(np.mean(sq_diff))
+    #mse = float(np.mean(sq_diff))
+    mse = float(np.sum(sq_diff))
 
     out_dir = Path(cfg.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -819,9 +820,9 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
     if export:
         fname_6low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                      ).with_suffix('.edf')
-        grand_average = average_epochs(data_6low_clean, tmin)
-        save_ga_in_edf_bare(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
-        grand_average_to_pdf(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
+        #grand_average = average_epochs(data_6low_clean, tmin)
+        #save_ga_in_edf_bare(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
+        #grand_average_to_pdf(grand_average, fname_6low_edf, '6low', len(adjusted_events_6low))
 
     epochs_7low = mne.Epochs(
             raw_to_epo,
@@ -836,9 +837,9 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
     if export:
         fname_7low_edf = (cfg.output_dir / f"{cfg.fname_edf.stem}"
                      ).with_suffix('.edf')
-        grand_average = average_epochs(data_7low_clean, tmin)
-        save_ga_in_edf_bare(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
-        grand_average_to_pdf(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
+        #grand_average = average_epochs(data_7low_clean, tmin)
+        #save_ga_in_edf_bare(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
+        #grand_average_to_pdf(grand_average, fname_7low_edf, '7low', len(adjusted_events_7low))
 
     n_ep = len(adjusted_events_6low)
     assert n_ep == len(adjusted_events_7low)
@@ -876,11 +877,11 @@ def import_and_epoch(fname, ftype,  ch_name, n_6low, n_7low, label_6, label_7,
     if not cfg.substraction:
         cfg.operation = 'addition'
         epochs_fin = epochs_clean_for_add
-
+    """
     if export:
         make_save_epochs_bad_annotations(epochs_to_save, drop_union, cfg.fname_edf)
         epochs_to_pdf(epochs_to_save, cfg.fname_edf)
-
+    """
     if cfg.hexagone:
         return epochs_fin, raw_aeg, [], events, event_dict, eeg_registration
     else:
@@ -1450,16 +1451,19 @@ def plot_noise_PSD(ax, fname, spectra_corr, grand_average, fmin, fmax, padding_f
             ax.set_ylim(0, y_top)
             label_val = round(y_top, 3)
             ax.set_yticks([0, label_val])
+    """
     if save_spectra:
         save_spectra_to_pdf(ax, fname, suffix= 'FFR', dpi=300)
-
+    """
     return data_slice, freq_slice
 
 def plot_mse(ax, fname, mse, N):
 
     ax.plot(N, mse, color='black', marker='o', markersize=8)
     ax.set_ylabel('MSE', fontsize=12)
-    ax.set_yticks([0, 0.3, 0.5])
+    #ax.set_yticks([0, 0.3, 0.5])
+    ax.set_yticks([0, 3, 5, 7, 10, 13])
+
     ax.set_xlabel('N averages', fontsize=8)
     ticks = [0, 250, 500, 1000, 2000, 3000, 4000]
     ax.set_xticks(ticks, labels=[str(t) for t in ticks], fontsize=8)
@@ -1467,7 +1471,7 @@ def plot_mse(ax, fname, mse, N):
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
-    save_mse_to_pdf(ax, fname, dpi=300)
+    #save_mse_to_pdf(ax, fname, dpi=300)
 
 def plot_spectra_with_freq_vals(ax, spectra_corr,  y_top, freq_slice, data_slice):
     """
@@ -1666,11 +1670,11 @@ def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fm
     # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
     spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
 
+    """
     max_amp = np.max(spec_amp)
-
     if max_amp > 0:
         spec_amp = spec_amp / max_amp
-
+    """
     if plot:
         peaks, _ = find_peaks(
             spec_amp,
@@ -1718,9 +1722,10 @@ def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fm
         ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:g} Hz'))
         ax.tick_params(axis='x', labelsize=8)
         ax.grid(True, linestyle=':', alpha=0.6)
+    """
     if save_spectra:
         save_spectra_to_pdf(ax, fname, suffix= 'STIM_WAV', dpi=300)
-
+    """
     return spec_amp, freqs, []
 
 def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
@@ -1762,12 +1767,11 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
 
     # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
     spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
-
+    """
     max_amp = np.max(spec_amp)
-
     if max_amp > 0:
         spec_amp = spec_amp / max_amp
-
+    """
     if plot:
         if cfg.hexagone:
             fig, ax = plt.subplots(figsize=(6, 12))
@@ -1825,10 +1829,10 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
         ax.tick_params(axis='x', labelsize=8)
         ax.grid(True, linestyle=':', alpha=0.6)
         plt.tight_layout()
-
+    """
     if save_spectra:
         save_spectra_to_pdf(ax, fname, suffix= 'STIM_AEG', dpi=300)
-
+    """
     return spec_amp, freqs
 
 def plot_waveform_correlation(ax, r, p_val, N):
@@ -1932,9 +1936,10 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
 
     _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
                             padding_factor, plot, save_spectra=1)
+    """
     if cfg.hexagone:
         _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
-
+    """
     ax2.set_title(f'Stimulus spectra', fontsize=12)
 
     # 2d row, 1st col — Grand Average FFR
