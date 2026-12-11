@@ -1,27 +1,65 @@
 import os
 import numpy as np
-import pandas as pd
 import mne
 from scipy.signal import correlate
 from scipy.io import wavfile
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
-import matplotlib as mpl
 from scipy.signal import find_peaks
 from scipy.stats import gaussian_kde
 
+import sys
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog
 
+import config as cfg
 
-def extract_n_events(events, event_dict, label):
+def compute_mean_std(
+    intervals: np.ndarray, bdf: bool, stim: bool, fs_wav: float, fname_bdf, fs_bdf: float, fname_wav, out_dir=None
+) -> tuple[float, float]:
     """
-    Derives n epochs with label=label
+    Computes mean and standard deviation (in seconds) for stimulus or pause intervals,
+    and saves stimulus interval indices to CSV when stim=True.
     """
-    target_id = event_dict[label]
+    unique_vals, counts = np.unique(intervals, return_counts=True)
+    top_intervals = unique_vals[np.argsort(counts)[::-1][:2]]
 
-    indices = np.where(events[:, 2] == target_id)[0]
-    available_count = len(indices)
+    print(f"Most common values: {' '.join(map(str, top_intervals))}")
 
-    return available_count
+    if bdf:
+        test_intervals = top_intervals[:2]
+        fs = fs_bdf
+    else:
+        test_intervals = top_intervals[:1]
+        fs = fs_wav
+
+    mask = np.isin(intervals, test_intervals)
+
+    if stim:
+        intervals_filtered = intervals[mask]
+        boolean_stim = np.where(mask)[0]
+
+        target_dir = Path(
+            out_dir
+            or getattr(cfg, 'output_path', None)
+            or globals().get('output_path')
+            or Path.cwd()
+        )
+        target_dir.mkdir(parents=True, exist_ok=True)
+        np.savetxt(target_dir / f'boolean_stim_bdf_{bdf}.csv', boolean_stim, fmt='%d', delimiter=',')
+    else:
+        intervals_filtered = intervals[~mask]
+
+    if len(intervals_filtered) == 0:
+        return 0.0, 0.0
+
+    intervals_seconds = intervals_filtered / fs
+    mean_interval = round(float(np.mean(intervals_seconds)), 3)
+    std_interval = round(float(np.std(intervals_seconds, ddof=1)), 3) if len(intervals_seconds) > 1 else 0.0
+
+    return mean_interval, std_interval
+
 
 def count_wav_triggers_optimized(data, sequence):
     """
@@ -35,367 +73,318 @@ def count_wav_triggers_optimized(data, sequence):
 
     return len(matches), matches.tolist()
 
-def compute_mean_std(intervals, bdf,  stim, fs, fname_bdf, fs_bdf, fname_wav):
+def extract_n_events(events, event_dict, label):
     """
-    Computes stat for intervals
+    Derives n epochs with label=label
     """
-    #Most frequent value in intervals is stim
-    stimulus= pd.Series(intervals).value_counts().index[:2]
-    print(f"Most common value: {stimulus[0] } {stimulus[1] } ")
+    target_id = event_dict[label]
 
-    if bdf:
-        test_intervals = [stimulus[0], stimulus[1]]
-        title = 'bdf '
-        fs = fs_bdf
-        fname = fname_bdf
-    else:
-        test_intervals = [stimulus[0]]
-        title = 'wav '
-        fs = fs_wav
-        fname = fname_wav
+    indices = np.where(events[:, 2] == target_id)[0]
+    available_count = len(indices)
 
-    mask = np.isin(intervals, test_intervals)
-    if stim:
-        intervals_filtered = intervals[mask]
-        boolean_stim = np.where(mask)[0]
-        fname_indices_stim = os.path.join(output_path, f'boolean_stim_bdf_{bdf}.csv')
-        np.savetxt(fname_indices_stim, boolean_stim, fmt='%d', delimiter=',')
-        title = title + ' stim'
-    else:
-        intervals_filtered = intervals[~mask]
-        title = title + ' pause'
+    return available_count
 
-    # Convert into seconds
-    intervals_seconds = intervals_filtered / fs
-    intervals_filtered = [round(x, 3) for x in intervals_filtered]
-    mean_interval = round(np.mean(intervals_seconds), 3)
-    std_interval = round(np.std(intervals_seconds, ddof=1), 3)  # ddof=1 for unbiased estimate
-
-    return mean_interval, std_interval
-
-def plot_deviations(ax, intervals_wav_s_with_start, intervals_bdf_s_with_start):
+def _compute_jitter_data(intervals_wav_s: np.ndarray, intervals_bdf_s: np.ndarray) -> np.ndarray:
     """
-    Plot distribution of time jitter
+    Computes interval differences (in ms) after removing glued triggers.
     """
-    # Remove uncomplete triggers
-    unique_values, counts = np.unique(intervals_bdf_s_with_start, return_counts=True)
-    most_common_value_bdf = unique_values[np.argmax(counts)]
+    unique_values, counts = np.unique(intervals_bdf_s, return_counts=True)
+    most_common_bdf = unique_values[np.argmax(counts)]
 
-    # Indices to remove "glued trigger" time interval
-    indices_base = np.where(intervals_bdf_s_with_start > np.round(most_common_value_bdf, 1))[0]
-    indices_base = np.unique(indices_base)
+    indices_base = np.unique(np.where(intervals_bdf_s > np.round(most_common_bdf, 1))[0])
+    indices_to_remove_wav = np.unique(np.concatenate([indices_base, indices_base + 1]))
+    indices_to_remove_wav = indices_to_remove_wav[indices_to_remove_wav < len(intervals_wav_s)]
 
-    # In wav we will have to remove both time intervals with glued trigger
-    indices_next = indices_base + 1
+    bdf_corr = np.delete(intervals_bdf_s, indices_base)
+    wav_corr = np.delete(intervals_wav_s, indices_to_remove_wav)
 
-    indices_to_remove_wav = np.concatenate([indices_base, indices_next])
-    indices_to_remove_wav = np.unique(indices_to_remove_wav)
+    m = min(len(wav_corr), len(bdf_corr))
+    diff_ms = 1000.0 * (wav_corr[:m] - bdf_corr[:m])
+    return np.round(diff_ms, decimals=3)
 
-    intervals_bdf_s_with_start_corr = np.delete(intervals_bdf_s_with_start, indices_base)
-    intervals_wav_s_with_start_corr = np.delete(intervals_wav_s_with_start, indices_to_remove_wav)
 
-    m = min(len(intervals_wav_s_with_start_corr ), len(intervals_bdf_s_with_start_corr ))
+def _annotate_kde_modes(ax, data: np.ndarray, mean_count: float) -> None:
+    """
+    Finds distribution modes via KDE and marks them with vertical lines.
+    """
+    if len(data) < 2 or np.isclose(data.max(), data.min()):
+        return
 
-    diff_intervals = 1000 * (intervals_wav_s_with_start_corr[:m] - intervals_bdf_s_with_start_corr[:m])
-    data = np.round(diff_intervals, decimals=3)
-    datf_to_save = data.T  # MNE хранит как (каналы, сэмплы), а в CSV обычно пишут (сэмплы, каналы)
+    kde = gaussian_kde(data)
+    x_grid = np.linspace(data.min(), data.max(), 2000)
+    peaks, _ = find_peaks(kde(x_grid), distance=50)
 
-    folder = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer'
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, 'data.csv')
-    np.savetxt(path, datf_to_save, delimiter=',', fmt='%.6f')
+    colors = plt.cm.Set2.colors
+    window = (data.max() - data.min()) * 0.08
 
-    idx_min = np.argmin(data)
-    idx_max = np.argmax(data)
+    for i, peak_idx in enumerate(peaks):
+        mode_x = round(x_grid[peak_idx])
+        local_count = np.sum((data >= mode_x - window) & (data <= mode_x + window))
+        if local_count < 5:
+            continue
 
-    print('Значение разницы в минимуме:', data[idx_min])
-    print('Значение разницы в максимуме:', data[idx_max])
-    print('idx в минимуме:', idx_min)
-    print('idx в максимуме:', idx_max)
+        color = colors[i % len(colors)]
+        ax.axvline(mode_x, color=color, linestyle='--', linewidth=1)
+        ax.text(
+            mode_x, mean_count, f'{mode_x:d} ms',
+            color=color, fontsize=14, fontweight='bold', ha='right',
+        )
 
-    diff_big = len(np.where(abs(data) > 1)[0])
 
-    mpl.rcParams['patch.linewidth'] = 2
+def plot_deviations(ax, intervals_wav_s_with_start, intervals_bdf_s_with_start, folder=None) -> str:
+    """
+    Plot distribution of time jitter and save raw deviations to data.csv.
+    """
+    data = _compute_jitter_data(intervals_wav_s_with_start, intervals_bdf_s_with_start)
 
-    counts, bins, _ = ax.hist(
+    target_dir = Path(
+        folder
+        or getattr(cfg, 'output_path', None)
+        or globals().get('output_path')
+        or Path.cwd()
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    np.savetxt(target_dir / 'data.csv', data, delimiter=',', fmt='%.6f')
+
+    print(f'Значение разницы в минимуме: {data.min()}')
+    print(f'Значение разницы в максимуме: {data.max()}')
+
+    counts, _, _ = ax.hist(
         data,
         bins=40,
         alpha=0.25,
         color='lightgray',
         edgecolor='black',
-        label='Overall distribution'
+        linewidth=2,
+        label='Overall distribution',
     )
 
+    _annotate_kde_modes(ax, data, counts.mean())
 
-    kde = gaussian_kde(data)
-
-    x_grid = np.linspace(data.min(), data.max(), 2000)
-    y_kde = kde(x_grid)
-
-    peaks, _ = find_peaks(
-        y_kde,
-        distance=50
-    )
-
-    colors = plt.cm.Set2.colors
-
-    # Window around the mode
-    window_ratio = 0.08
-    window = (data.max() - data.min()) * window_ratio
-
-    for i, peak_idx in enumerate(peaks):
-
-        mode_x = x_grid[peak_idx]
-        mode_x = round(mode_x)
-
-        local_data = data[
-            (data >= mode_x - window) &
-            (data <= mode_x + window)
-            ]
-
-        if len(local_data) < 5:
-            continue
-
-        ax.axvline(
-            mode_x,
-            color=colors[i % len(colors)],
-            linestyle='--',
-            linewidth=1
-        )
-
-        ax.text(
-            mode_x,
-            counts.mean(),
-            f'{mode_x:d} ms',
-            color=colors[i % len(colors)],
-            fontsize=14,
-            fontweight='bold',
-            ha='right'
-        )
-
+    outliers_pct = (np.sum(np.abs(data) > 1) / len(data) * 100) if len(data) > 0 else 0.0
     ax.text(
-        0.05, 0.95,  # upper left corner
-        f' Count Time jitters > 1 ms: \n {round(diff_big / 4000 , 4)} %',
+        0.05, 0.95,
+        f' Count Time jitters > 1 ms: \n {outliers_pct:.2f} %',
         color='red',
         fontsize=14,
         fontweight='bold',
-        ha='left',  # allignment on the left
+        ha='left',
         va='top',
         transform=ax.transAxes,
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="wheat", alpha=0.8)
+        bbox=dict(boxstyle="round,pad=0.3", facecolor="wheat", alpha=0.8),
     )
 
     title = 'Distribution of deviations of bdf from wav triggers, ms'
     ax.set_title(title, fontsize=16, fontweight='bold', pad=20)
     ax.set_ylim([0, counts.max() + 100])
-    ax.set_xlabel('Time, ms', fontsize=16)
     ax.set_xlim([data.min() - 100, data.max() + 100])
+    ax.set_xlabel('Time, ms', fontsize=16)
     ax.set_ylabel('N triggers', fontsize=18)
-    ax.tick_params(axis='x', labelsize=16)
-    ax.tick_params(axis='y', labelsize=16)
+    ax.tick_params(axis='both', labelsize=16)
     ax.grid(axis='y', alpha=0.3)
-    print(f'{title} saved!')
 
+    print(f'{title} saved!')
     return title
 
-def prepare_intervals(intervals_bdf_s, intervals_wav_s):
+def prepare_intervals(intervals_bdf_s, intervals_wav_s, folder=None):
     """
-    Time intervals for stim and pause
+    Prepares cumulative and zero-prefixed time intervals for BDF and WAV,
+    and loads boolean stimulus trigger masks from CSV files.
     """
+    target_dir = Path(
+    getattr(cfg, 'output_path')
+    )
+
     intervals_bdf_with_start = np.concatenate([[0], intervals_bdf_s])
-    fname_stim_bdf = os.path.join(output_path, 'boolean_stim_bdf_True.csv')
-    stim_bdf = np.loadtxt(fname_stim_bdf, dtype=int)
+    stim_bdf = np.loadtxt(target_dir / 'boolean_stim_bdf_True.csv', dtype=int)
 
-    intervals_wav_s_cum = np.cumsum(intervals_wav_s)
     intervals_wav_s_with_start = np.concatenate([[0], intervals_wav_s])
-    intervals_wav_s_cum_with_start = np.concatenate([[0], intervals_wav_s_cum])
-    fname_stim_wav = os.path.join(output_path, 'boolean_stim_bdf_False.csv')
-    stim_wav = np.loadtxt(fname_stim_wav, dtype=int)
-    stim_wav = np.array(stim_wav)
+    intervals_wav_s_cum_with_start = np.concatenate([[0], np.cumsum(intervals_wav_s)])
+    stim_wav = np.loadtxt(target_dir / 'boolean_stim_bdf_False.csv', dtype=int)
 
-    return intervals_wav_s_cum_with_start, intervals_wav_s_with_start, intervals_bdf_with_start, stim_wav, stim_bdf
-
-def plot_triggers(ax2, ax3, ax4, events_bdf_s, intervals_wav_s_cum_with_start,
-                  stim_wav, stim_bdf, filename_bdf, filename_wav):
-    events_bdf_s_corr = events_bdf_s[:] - events_bdf_s.min()
-
-    ax2.vlines(
-    intervals_wav_s_cum_with_start[:trim_interval],
-    ymin=0,
-    ymax=0.4,
-    colors='red',
-    linewidth=3,
-    alpha=0.6,
-    label=f'WAV {filename_wav}'  # убираем fontsize из этой строки
+    return (
+        intervals_wav_s_cum_with_start,
+        intervals_wav_s_with_start,
+        intervals_bdf_with_start,
+        stim_wav,
+        stim_bdf,
     )
 
-    ax2.legend(loc='upper left', fontsize=16)
-
-    stim_wav_trim = stim_wav[stim_wav < trim_interval - 1]
-
-    for xmin_i in stim_wav_trim:
-        ax2.hlines(
-        y=0.4,
-        xmin=intervals_wav_s_cum_with_start[xmin_i],
-        xmax=intervals_wav_s_cum_with_start[xmin_i + 1],
-        colors='red',
-        linewidth=3,
-        alpha=0.6
+def _draw_trigger_series(ax, times, stim_indices, trim_interval, height, color, linewidth, v_alpha, label):
+    """
+    Draws vertical trigger markers and horizontal stimulus bars on a single axis.
+    """
+    trimmed_times = times[:trim_interval]
+    ax.vlines(
+        trimmed_times,
+        ymin=0,
+        ymax=height,
+        colors=color,
+        linewidth=linewidth,
+        alpha=v_alpha,
+        label=label,
     )
 
-    ax2.set_ylim(0, 0.7)
-    ax2.legend(loc='upper left', fontsize=16)
-    ax2.grid(axis='x', alpha=0.3)
-    ax2.tick_params(axis='x', rotation=45)
-    ax2.set_yticklabels([])
-    ax2.set_xticklabels([])
-
-    ax3.vlines(events_bdf_s_corr[:trim_interval], ymin=0, ymax=0.7,
-           colors='blue', linewidth=2, alpha=0.4, label=f'BDF {filename_bdf}')
-
-    ax3.legend(loc='upper left', fontsize=16)
-    stim_bdf_trim = stim_bdf[stim_bdf < trim_interval - 1]
-
-    for xmin_i in stim_bdf_trim:
-        ax3.hlines(
-        y=0.7,  # уровень линии соответствует значению stim_bdf
-        xmin=events_bdf_s_corr[xmin_i],
-        xmax=events_bdf_s_corr[xmin_i + 1],
-        colors='blue',
-        linewidth=2,
-        alpha=0.6
-    )
-
-    ax3.set_ylim(0, 1.0)
-    ax3.set_xticklabels([])
-    ax3.legend(loc='upper left', fontsize=16)
-    ax3.grid(axis='x', alpha=0.3)
-
-    ax3.tick_params(axis='x', labelsize=16, rotation=45)
-    ax3.set_yticklabels([])
-    ax3.tick_params(axis='y', labelsize=16)
-
-    ax4.vlines(
-    intervals_wav_s_cum_with_start[:trim_interval],
-    ymin=0,
-    ymax=0.4,
-    colors='red',
-    linewidth=3,
-    alpha=0.6,
-    label=f'WAV {filename_wav}'
+    valid_idx = stim_indices[stim_indices < min(trim_interval, len(times)) - 1]
+    if len(valid_idx) > 0:
+        ax.hlines(
+            y=np.full(len(valid_idx), height, dtype=float),
+            xmin=times[valid_idx],
+            xmax=times[valid_idx + 1],
+            colors=color,
+            linewidth=linewidth,
+            alpha=0.6,
         )
-    ax4.vlines(
-    events_bdf_s_corr[:trim_interval],
-    ymin=0,
-    ymax=0.7,
-    colors='blue',
-    linewidth=2,
-    alpha=0.4,
-    label=f'BDF {filename_bdf}'
-    )
 
-    for xmin_i in stim_wav_trim:
-        ax4.hlines(
-        y=0.4,
-        xmin=intervals_wav_s_cum_with_start[xmin_i],
-        xmax=intervals_wav_s_cum_with_start[xmin_i + 1],
-        colors='red',
+def plot_triggers(
+    ax2, ax3, ax4,
+    events_bdf_s, intervals_wav_s_cum_with_start,
+    stim_wav, stim_bdf,
+    filename_bdf, filename_wav,
+    trim_interval=None,
+):
+    """
+    Plots stimulus and trigger timings across three subplots: WAV triggers (ax2),
+    BDF triggers (ax3), and their combined overlay (ax4) for visual alignment comparison.
+    """
+    if trim_interval is None:
+        trim_interval = globals().get('trim_interval', 160)
+
+    events_bdf_s_corr = events_bdf_s - events_bdf_s.min()
+
+    wav_cfg = dict(
+        times=intervals_wav_s_cum_with_start,
+        stim_indices=stim_wav,
+        trim_interval=trim_interval,
+        height=0.4,
+        color='red',
         linewidth=3,
-        alpha=0.6
+        v_alpha=0.6,
+        label=f'WAV {filename_wav}',
     )
-    for xmin_i in stim_bdf_trim:
-        ax4.hlines(
-        y=0.7,
-        xmin=events_bdf_s_corr[xmin_i],
-        xmax=events_bdf_s_corr[xmin_i + 1],
-        colors='blue',
+    bdf_cfg = dict(
+        times=events_bdf_s_corr,
+        stim_indices=stim_bdf,
+        trim_interval=trim_interval,
+        height=0.7,
+        color='blue',
         linewidth=2,
-        alpha=0.6
+        v_alpha=0.4,
+        label=f'BDF {filename_bdf}',
     )
 
-    # Общие настройки для ax4
-    ax4.set_ylim(0, 1.0)
-    ax4.legend(loc='upper left', fontsize=16)
-    ax4.grid(axis='x', alpha=0.3)
-    ax4.tick_params(axis='x', labelsize=16, rotation=45)
-    ax4.tick_params(axis='y', labelsize=16)
+    # 1. WAV plot (ax2)
+    _draw_trigger_series(ax2, **wav_cfg)
+    ax2.set_ylim(0, 0.7)
+
+    # 2. BDF plot (ax3)
+    _draw_trigger_series(ax3, **bdf_cfg)
+    ax3.set_ylim(0, 1.0)
+
+    # 3. Combined plot WAV + BDF (ax4)
+    _draw_trigger_series(ax4, **wav_cfg)
+    _draw_trigger_series(ax4, **bdf_cfg)
     ax4.set_ylim(0, 1.4)
     ax4.set_ylabel('Triggers', fontsize=18)
     ax4.set_xlabel('Time (s)', fontsize=18)
-    ax4.legend(loc='upper left', fontsize=16)
-    ax4.grid(axis='x', alpha=0.3)
-    ax4.tick_params(axis='x', labelsize=16, rotation=45)
-    ax4.set_yticklabels([])  # убираем метки оси Y
+
+    for ax in (ax2, ax3, ax4):
+        ax.legend(loc='upper left', fontsize=16)
+        ax.grid(axis='x', alpha=0.3)
+        ax.tick_params(axis='x', labelsize=16, rotation=45)
+        ax.set_yticklabels([])
+
+    ax2.set_xticklabels([])
+    ax3.set_xticklabels([])
+
+def _build_trigger_stats_text(dummy: bool, wav_stem: str) -> str:
+    """Формирует текстовый блок со статистикой триггеров."""
+    label_map = (
+        {'In\\6': 'In\\ 6', 'In/6': 'In/ 6', 'In\\7': 'In\\ 7', 'In/7': 'In/ 7'}
+        if dummy else
+        {'In\\6': '6_low', 'In/6': '6_high', 'In\\7': '7_low', 'In/7': '7_high'}
+    )
+
+    parts = wav_stem.split('_')
+    n_wav = parts[-3] if len(parts) >= 3 else 'N/A'
+
+    lines = ["Triggers statistics", "-" * 20]
+    for display_name, event_label in label_map.items():
+        count = extract_n_events(events_bdf, event_dict, label=event_label)
+        lines.append(f"{display_name}: {count}")
+    lines.append(f"N wav: {n_wav}")
+
+    return "\n".join(lines)
 
 
-def plot_intervals(dummy,  events_bdf_tm, intervals_bdf_s, intervals_wav_s, filename_bdf, filename_wav) -> None:
-
+def plot_intervals(
+    dummy, events_bdf_tm, intervals_bdf_s, intervals_wav_s, filename_bdf, filename_wav, out_dir=None
+) -> None:
     """
-    Plots intervals_bdf_ms, intervals_wav_ms on one scale
+    Plots intervals_bdf_ms, intervals_wav_ms on one scale and saves the report to PDF.
     """
+    bdf_p = Path(filename_bdf)
+    wav_p = Path(filename_wav)
+    target_dir = Path(
+        out_dir
+        or getattr(cfg, 'output_path', None)
+        or globals().get('output_path')
+        or r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer'
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
 
-    (intervals_wav_s_cum_with_start, intervals_wav_s_with_start,
-     intervals_bdf_s_with_start, stim_wav, stim_bdf) = prepare_intervals(intervals_bdf_s, intervals_wav_s)
+    (
+        intervals_wav_s_cum_with_start,
+        intervals_wav_s_with_start,
+        intervals_bdf_s_with_start,
+        stim_wav,
+        stim_bdf,
+    ) = prepare_intervals(intervals_bdf_s, intervals_wav_s, folder=target_dir)
 
     fig = plt.figure(figsize=(40, 12))
-
     gs = GridSpec(3, 2, width_ratios=[1, 3], wspace=0.3, hspace=0.4)
 
-    ax1 = fig.add_subplot(gs[0, 0])  # 1-я строка, 1-й столбец
-    ax2 = fig.add_subplot(gs[0, 1])  # 1-я строка, 2-й столбец
-    ax3 = fig.add_subplot(gs[1, 1])  # 2-я строка, 1-й столбец
-    ax4 = fig.add_subplot(gs[2, 1])  # 3-я строка, 1-й столбец
+    ax1 = fig.add_subplot(gs[0, 0])
+    ax2 = fig.add_subplot(gs[0, 1])
+    ax3 = fig.add_subplot(gs[1, 1])
+    ax4 = fig.add_subplot(gs[2, 1])
 
-    # Новая ось в первом столбце, третьей строке
     ax_stats = fig.add_subplot(gs[2, 0])
-    ax_stats.axis('off')  # скрываем оси — они не нужны для текста
+    ax_stats.axis('off')
 
-    title = plot_deviations(ax1, intervals_wav_s_with_start, intervals_bdf_s_with_start)
+    title = plot_deviations(ax1, intervals_wav_s_with_start, intervals_bdf_s_with_start, folder=target_dir)
     ax1.set_title(title, fontsize=16)
 
-    plot_triggers(ax2, ax3, ax4, events_bdf_tm, intervals_wav_s_cum_with_start,
-                  stim_wav, stim_bdf, fname_bdf, fname_wav)
+    # Передаём короткие имена файлов (.name), а не полные пути
+    plot_triggers(
+        ax2, ax3, ax4,
+        events_bdf_tm, intervals_wav_s_cum_with_start,
+        stim_wav, stim_bdf,
+        bdf_p.name, wav_p.name,
+    )
     ax2.set_title('Timing of triggers', fontsize=18)
 
-    # Statistics
-    if dummy:
-        event_counts = {
-        'In\\6': extract_n_events(events_bdf, event_dict, label='In\\ 6'),
-        'In/6': extract_n_events(events_bdf, event_dict, label='In/ 6'),
-        'In\\7': extract_n_events(events_bdf, event_dict, label='In\\ 7'),
-        'In/7': extract_n_events(events_bdf, event_dict, label='In/ 7'),
-        'N wav': filename_wav.split('_')[-3]
-        }
-    else:
-        event_counts = {
-        'In\\6': extract_n_events(events_bdf, event_dict, label='6_low'),
-        'In/6': extract_n_events(events_bdf, event_dict, label='6_high'),
-        'In\\7': extract_n_events(events_bdf, event_dict, label='7_low'),
-        'In/7': extract_n_events(events_bdf, event_dict, label='7_high'),
-        'N wav': filename_wav.split('_')[-3]
-        #'N wav': filename_wav.split('_')[-2]
-        }
+    text_str = _build_trigger_stats_text(dummy, wav_p.stem)
+    ax_stats.text(
+        0.5, 0.5, text_str,
+        transform=ax_stats.transAxes,
+        fontsize=14,
+        ha='center',
+        va='center',
+        bbox=dict(boxstyle="round,pad=1", facecolor="lightblue", alpha=0.7),
+        fontfamily='monospace',
+    )
 
-    # Формируем текст для отображения
-    text_str = "Triggers statistics\n" + "-" * 20 + "\n"
-    for label, count in event_counts.items():
-        text_str += f"{label}: {count}\n"
+    wav_parts = wav_p.stem.split('_')
+    n_tag = wav_parts[-3] if len(wav_parts) >= 3 else ''
+    pdf_name = f"{bdf_p.stem}_{n_tag}.pdf" if n_tag else f"{bdf_p.stem}.pdf"
+    full_path_pdf = target_dir / pdf_name
 
-    ax_stats.text(0.5, 0.5, text_str,
-                  transform=ax_stats.transAxes,
-                  fontsize=14,
-                  ha='center',
-                  va='center',
-                  bbox=dict(boxstyle="round,pad=1", facecolor="lightblue", alpha=0.7),
-                  fontfamily='monospace')
-
-    # Сохранение в высоком разрешении
-    filename_bdf = filename_bdf.split('.')[0] + filename_wav.split('_')[-3] + '.pdf'
-    full_path_pdf = os.path.join(output_path, filename_bdf)
-
-    fig.suptitle(filename_bdf, fontsize=18, fontweight='bold', y=0.98)
+    fig.suptitle(pdf_name, fontsize=18, fontweight='bold', y=0.98)
     fig.savefig(full_path_pdf, format='pdf', dpi=600, bbox_inches='tight', pad_inches=0.2)
-    os.startfile(full_path_pdf)
+    plt.close(fig)
+
+    os.startfile(str(full_path_pdf))
 
 
 def compute_interval_stat(dummy, events_wav, events_bdf, stat, fs_bdf, fs_wav, fname_bdf, fname_wav):
@@ -434,19 +423,19 @@ def compute_interval_stat(dummy, events_wav, events_bdf, stat, fs_bdf, fs_wav, f
 
 def keep_low_high_pairs(events, mapping, verbose=True):
     """
-    Оставляет только корректные пары: за '<X>_low' сразу идёт '<X>_high'.
+    Keeps only valid pairs: '_low' is immediately followed by '_high'.
 
-    Параметры
-    ---------
-    events  : np.ndarray формы (n_events, 3) — события MNE.
-    mapping : dict {описание: event_id}, например:
-              {'6_low': 1, '6_high': 2, '7_low': 3, '7_high': 4}
-              (порядок чисел подставь свой — посмотри в events[:, 2])
+    Parameters
 
-    Возвращает
-    ----------
-    events_clean : np.ndarray — только события из пар low → high
-    n_pairs      : int — количество найденных пар
+    events  : np.ndarray of shape (n_events, 3) — MNE events.
+    mapping : dict {description: event_id}, for example:
+    {'6_low': 1, '6_high': 2, '7_low': 3, '7_high': 4}
+    (use your own ID order — check events[:, 2])
+
+    Returns
+
+    events_clean : np.ndarray — only events belonging to low -> high pairs
+    n_pairs      : int — number of detected pairs
     """
     events = np.asarray(events)
     id2desc = {v: k for k, v in mapping.items()}
@@ -479,22 +468,76 @@ def keep_low_high_pairs(events, mapping, verbose=True):
 
     return events_clean, n_pairs
 
-output_path = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\16Nov2026'
+# Dialog for selecting the directory containing source data (.bdf and .wav)
+desktop = Path.home() / 'Desktop'
+default_dir = desktop if desktop.exists() else Path.home()
+root = tk.Tk()
+root.withdraw()
+selected_dir = filedialog.askdirectory(
+    initialdir=str(default_dir) if default_dir.exists() else str(Path.home() / 'Desktop'),
+    title="Выберите папку с данными (.bdf и .wav)",
+)
+root.destroy()
+
+if not selected_dir:
+    print("Выбор директории отменён.")
+    sys.exit(0)
+
+data_dir = Path(selected_dir)
+
+# Makes a subfolder 'jitter_report' in the chosen dir
+output_dir = data_dir / 'jitter_report'
+output_dir.mkdir(parents=True, exist_ok=True)
+cfg.output_path = str(output_dir)
+output_path = str(output_dir)
+
+
+# Selects .bdf file in the chosen folder
+bdf_files = list(dict.fromkeys(sorted(data_dir.glob('*.bdf')) + sorted(data_dir.glob('*.BDF'))))
+if not bdf_files:
+    raise FileNotFoundError(f"В папке {data_dir} не найден ни один .bdf файл.")
+elif len(bdf_files) == 1:
+    bdf_path = bdf_files[0]
+else:
+    root = tk.Tk()
+    root.withdraw()
+    chosen_bdf = filedialog.askopenfilename(
+        initialdir=str(data_dir),
+        title="Найдено несколько BDF — выберите файл записи",
+        filetypes=[("BioSemi BDF", "*.bdf *.BDF")],
+    )
+    root.destroy()
+    if not chosen_bdf:
+        sys.exit(0)
+    bdf_path = Path(chosen_bdf)
+
+# Selects .wav file in the chosen folder
+wav_files = list(dict.fromkeys(sorted(data_dir.glob('*.wav')) + sorted(data_dir.glob('*.WAV'))))
+if not wav_files:
+    raise FileNotFoundError(f"В папке {data_dir} не найден ни один .wav файл стимула.")
+elif len(wav_files) == 1:
+    wav_path = wav_files[0]
+else:
+    root = tk.Tk()
+    root.withdraw()
+    chosen_wav = filedialog.askopenfilename(
+        initialdir=str(data_dir),
+        title="Найдено несколько WAV — выберите файл стимула",
+        filetypes=[("Audio WAV", "*.wav *.WAV")],
+    )
+    root.destroy()
+    if not chosen_wav:
+        sys.exit(0)
+    wav_path = Path(chosen_wav)
+
+fname_bdf = str(bdf_path)
+fname_wav = str(wav_path)
 trim_interval = 160
 
-### Test AstimWavPlayer
+print(f"Директория данных: {data_dir}")
+print(f"Папка сохранения отчётов: {output_dir}")
+print(f"BDF: {bdf_path.name} | WAV: {wav_path.name}")
 
-#fname_bdf  =  r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\16Nov2026\Da_syll_TS250.0ms_TP200.0ms_N4000_Amplitude_INV1_16Nov26.bdf'
-#fname_bdf  =  r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\16Nov2026\Da_+20_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_9Nov26.bdf'
-#fname_bdf  =  r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\16Nov2026\Da_-20_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_9Nov26.bdf'
-fname_bdf  =  r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\16Nov2026\Da_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_16Nov26.bdf'
-
-### Test AstimWavPlayer
-
-#name_wav  = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\Da_syll_TS250.0ms_TP200.0ms_N4000_Amplitude_INV1_9Nov26.wav'
-#fname_wav  = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\Da_+20_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_9Nov26.wav'
-#fname_wav  = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\Da_-20_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_9Nov26.wav'
-fname_wav  = r'C:\Users\msasha\Desktop\AStim\AstimWavPlayer\stim_experiment_dec26\Da_[80, 1500]Hz_TS250.0s_TP150.0s_N4000_INV1_9Nov26.wav'
 #################################wav constants##################################
 _SILENCE = 1
 max_int16 = np.iinfo(np.int16).max
@@ -509,12 +552,10 @@ seq_6high = [max_int16, min_int16, min_int16, max_int16, max_int16, min_int16]
 seq_7high = [max_int16, min_int16, max_int16, min_int16, max_int16, min_int16]
 
 #####################################bdf######################################
-
-
 raw = mne.io.read_raw_bdf(
-        fname_bdf,
-        preload=True,  # Загружаем данные в память сразу
-        verbose=True  # Подробный вывод процесса
+    fname_bdf,
+    preload=True,  # Загружаем данные в память сразу
+    verbose=True   # Подробный вывод процесса
 )
 
 events_bdf, event_dict = mne.events_from_annotations(raw)
@@ -530,19 +571,18 @@ count_opt_7low, indices_opt_7low = count_wav_triggers_optimized(stim[:, 1], seq_
 count_opt_6high, indices_opt_6high = count_wav_triggers_optimized(stim[:, 1], seq_6high)
 count_opt_7high, indices_opt_7high = count_wav_triggers_optimized(stim[:, 1], seq_7high)
 events_wav = np.concatenate([
-        indices_opt_6low,
-        indices_opt_6high,
-        indices_opt_7low,
-        indices_opt_7high,
+    indices_opt_6low,
+    indices_opt_6high,
+    indices_opt_7low,
+    indices_opt_7high,
 ])
 
 events_wav_sorted = np.sort(events_wav)
-filename_bdf = fname_bdf.split('\\')[-1]
-
-filename_wav = fname_wav.split('\\')[-1]
+filename_bdf = bdf_path.name
+filename_wav = wav_path.name
 stat = True
 dummy = False
 
-#events_bdf_clean, n_pairs = keep_low_high_pairs(events_bdf, event_dict)
+# events_bdf_clean, n_pairs = keep_low_high_pairs(events_bdf, event_dict)
 
 compute_interval_stat(dummy, events_wav_sorted, events_bdf, stat, fs_bdf, fs_wav, filename_bdf, filename_wav)
