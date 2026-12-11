@@ -167,6 +167,8 @@ Example call:
            python run_all_hexagones_add_sub.py
 
 ## Requirements:
+             
+            python 3.11
 
             matplotlib==3.8.4
             mne==1.12.1
