@@ -1,6 +1,7 @@
 import re
 import sys
 import subprocess
+import os
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog
@@ -8,6 +9,8 @@ import numpy as np
 import config as cfg
 import time
 from datetime import timedelta
+from PIL import Image
+import math
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_DIR / 'config.py'
@@ -16,15 +19,15 @@ TARGET_SCRIPT = PROJECT_DIR / 'command_line_ffr.py'
 BASE_ARGS = [
     '--TS', '250',
     '--TP', '150',
-    '--fmin', '500',
-    '--fmax', '2000',
+    '--fmin', '900',
+    '--fmax', '1200',
     '--tmin', '-100',
     '--tmax', '300',
     '--N', '900',
 ]
 
 MODES_CONFIG = [
-    (0, 'addition', 'mse_addition.txt'),
+#    (0, 'addition', 'mse_addition.txt'),
     (1, 'substraction', 'mse_substraction.txt'),
 ]
 
@@ -64,6 +67,116 @@ def _get_hexagon_tasks(data_dir: Path) -> list[tuple[str, Path]]:
     tasks.sort(key=lambda item: node_order.index(item[0]))
     return tasks
 
+def _clean_dir(target_dir: Path) -> None:
+    """
+    Рекурсивно очищает содержимое папки средствами pathlib (без shutil),
+    выводя предупреждение, если какой-то файл занят другой программой.
+    """
+    if not target_dir.exists():
+        return
+
+    for item in sorted(target_dir.rglob('*'), reverse=True):
+        try:
+            if item.is_file() or item.is_symlink():
+                item.unlink()
+            elif item.is_dir():
+                item.rmdir()
+        except PermissionError:
+            print(f"[ПРЕДУПРЕЖДЕНИЕ] Файл занят другой программой (закройте его): {item}")
+
+def calc_mean_mse_from_file(mse_path: Path) -> float | None:
+    """
+    Считывает все значения MSE из файла (пропуская счётчики усреднений N)
+    и возвращает их среднее арифметическое.
+    """
+    if not mse_path.exists():
+        print(f"[ПРЕДУПРЕЖДЕНИЕ] Файл не найден: {mse_path}")
+        return None
+
+    raw_text = mse_path.read_text(encoding='utf-8').strip()
+    nums = re.findall(r'[-+]?\d*\.\d+(?:[eE][-+]?\d+)?|[-+]?\d+(?:[eE][-+]?\d+)?', raw_text)
+
+    # В файле идут пары (N, MSE), поэтому сами значения MSE стоят на нечётных индексах [1::2]
+    mse_vals = [float(x) for x in nums[1::2]]
+
+    if not mse_vals:
+        print(f"[ПРЕДУПРЕЖДЕНИЕ] В файле {mse_path} не найдены значения MSE.")
+        return None
+
+    return float(np.mean(mse_vals))
+
+def merge_and_open_mse_jpegs(
+    output_root: Path,
+    mode_name: str,
+    cols: int = 2,
+    padding: int = 20,
+    quality: int = 95,
+) -> Path | None:
+    """
+    Проходит по всем узлам в output_root / node / mode_name /,
+    собирает найденные JPEG-файлы в единый коллаж и открывает его.
+    """
+    if not output_root.exists():
+        raise FileNotFoundError(f"Папка с результатами не найдена: {output_root}")
+
+    # Сортируем узлы в том же порядке, что и в cfg.RING_STENCILS
+    node_order = list(cfg.RING_STENCILS.keys())
+    nodes = [d.name for d in output_root.iterdir() if d.is_dir() and d.name in cfg.RING_STENCILS]
+    nodes.sort(key=lambda name: node_order.index(name))
+
+    jpeg_paths: list[Path] = []
+    for node in nodes:
+        mode_dir = output_root / node / mode_name
+        if mode_dir.exists():
+            # Собираем все .jpg / .jpeg в папке узла (исключая возможный старый сводный файл)
+            found = sorted(
+                p for p in mode_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in ('.jpg', '.jpeg')
+            )
+            jpeg_paths.extend(found)
+
+    if not jpeg_paths:
+        print(f"[ПРЕДУПРЕЖДЕНИЕ] JPEG-файлы для режима '{mode_name}' не найдены.")
+        return None
+
+    # Открываем изображения (конвертируем в RGB для корректной склейки в JPEG)
+    images = []
+    for p in jpeg_paths:
+        with Image.open(p) as img:
+            images.append(img.convert('RGB'))
+
+    # Размер ячейки берём по максимальному изображению
+    cell_w = max(img.width for img in images)
+    cell_h = max(img.height for img in images)
+
+    n_imgs = len(images)
+    cols = min(cols, n_imgs)
+    rows = math.ceil(n_imgs / cols)
+
+    canvas_w = cols * cell_w + (cols + 1) * padding
+    canvas_h = rows * cell_h + (rows + 1) * padding
+
+    # Создаём общий белый холст
+    merged_img = Image.new('RGB', (canvas_w, canvas_h), color='white')
+
+    for idx, img in enumerate(images):
+        r = idx // cols
+        c = idx % cols
+        x = padding + c * (cell_w + padding)
+        y = padding + r * (cell_h + padding)
+        merged_img.paste(img, (x, y))
+
+    merged_path = output_root / f"ALL_NODES_{mode_name}_mse.jpg"
+    merged_img.save(merged_path, format='JPEG', quality=quality)
+    print(f"Сводный JPEG сохранён ({n_imgs} графиков): {merged_path}")
+
+    # Открываем итоговый JPEG стандартным средством ОС
+    if os.name == 'nt':
+        os.startfile(merged_path)
+    else:
+        merged_img.show()
+
+    return merged_path
 
 def run_hexagone_calculations(data_dir: Path | None = None) -> Path:
     """
@@ -122,12 +235,14 @@ def run_hexagone_calculations(data_dir: Path | None = None) -> Path:
 
     try:
         for sub_flag, mode_name, mse_filename in MODES_CONFIG:
+            # Предварительная очистка папки текущего режима (addition / substraction) во всех узлах
             print(f"\n{'=' * 65}")
             print(f"ПРОГОН: {mode_name.upper()} (substraction = {sub_flag})")
             print(f"{'=' * 65}")
 
             for i, (node, fif_path) in enumerate(tasks, start=1):
                 op_out_dir = data_dir / 'output' / node / mode_name
+                _clean_dir(op_out_dir)
                 op_out_dir.mkdir(parents=True, exist_ok=True)
 
                 print(f"\n[{mode_name} | {i}/{len(tasks)}] Узел: {node} | Папка: {op_out_dir}")
@@ -169,7 +284,8 @@ def run_hexagone_calculations(data_dir: Path | None = None) -> Path:
                     print(f"[ОШИБКА] {mode_name} | Узел {node} завершился с кодом {result.returncode}")
                     continue
 
-                raw_mse_path = op_out_dir / 'mse.txt'
+                #raw_mse_path = op_out_dir / f'mse_{mode_name}.txt'
+                raw_mse_path = op_out_dir / f'mse.txt'
                 target_mse_path = op_out_dir / mse_filename
 
                 if raw_mse_path.exists():
@@ -193,6 +309,7 @@ def print_mse_statistics(data_dir: Path | None = None):
 
     # Определяем список узлов из FIF-файлов или из папок внутри output/
     output_root = data_dir / 'output'
+    cfg.output_root = output_root
     if not output_root.exists():
         raise FileNotFoundError(f"Папка с результатами не найдена: {output_root}")
 
@@ -207,45 +324,16 @@ def print_mse_statistics(data_dir: Path | None = None):
 
         for node in nodes:
             mse_path = output_root / node / mode_name / mse_filename
-            if mse_path.exists():
-                raw_text = mse_path.read_text(encoding='utf-8').strip()
-                nums = re.findall(r'[-+]?\d*\.\d+(?:[eE][-+]?\d+)?|[-+]?\d+(?:[eE][-+]?\d+)?', raw_text)
-                if nums:
-                    val = float(nums[-1])
-                    mse_dict[node] = val
-                    all_values.append(val)
-                else:
-                    print(f"[ПРЕДУПРЕЖДЕНИЕ] В файле {mse_path} не найдено числовое значение.")
-            else:
-                print(f"[ПРЕДУПРЕЖДЕНИЕ] Файл не найден: {mse_path}")
+            mean_mse = calc_mean_mse_from_file(mse_path)
+            print(f"\n{'=' * 45}")
+            print(f"Узел {node}: Среднее MSE по всем усреднениям {mean_mse:.3f}")
+            print(f"{'=' * 45}")
 
         print(f"\n{'=' * 45}")
         print(f"РЕЗУЛЬТАТЫ ОПЕРАЦИИ: {mode_name.upper()}")
         print(f"{'=' * 45}")
 
-        if mse_dict:
-            mean_mse = float(np.mean(list(mse_dict.values())))
-            print(f"mean_mse ({mode_name}): {mean_mse:.6g}")
 
-            sorted_mse = sorted(mse_dict.items(), key=lambda item: item[1])
-
-            print(f"\nMSE по узлам ({mode_name}, по возрастанию):")
-            print(f"{'Узел':<10}{'MSE':>15}")
-            print("-" * 25)
-            for node_name, val in sorted_mse:
-                print(f"{node_name:<10}{val:>15.6g}")
-
-            min_node, min_val = sorted_mse[0]
-            max_node, max_val = sorted_mse[-1]
-            print(f"\nНаименьший MSE ({mode_name}): {min_node} ({min_val:.6g})")
-            print(f"Наибольший MSE ({mode_name}): {max_node} ({max_val:.6g})")
-        else:
-            print(f"Не удалось считать ни одного значения MSE для {mode_name}.")
-
-    if all_values:
-        print(f"\n{'=' * 45}")
-        print(f"ОБЩЕЕ СРЕДНЕЕ MSE (обе операции): {float(np.mean(all_values)):.6g}")
-        print(f"{'=' * 45}")
 
 full_run = 1
 
@@ -256,6 +344,8 @@ if __name__ == '__main__':
         # Option 1: Full cycle (first run the calculations, then print statistics for the same folder)
         chosen_dir = run_hexagone_calculations()
         print_mse_statistics(chosen_dir)
+        for _, mode_name, _ in MODES_CONFIG:
+            merge_and_open_mse_jpegs(cfg.output_root, mode_name, cols=2)
     else:
         # Option 2: Read and print statistics only without recalculation (uncomment as needed)
         print_mse_statistics()

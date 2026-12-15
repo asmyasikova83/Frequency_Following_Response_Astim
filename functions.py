@@ -1461,16 +1461,15 @@ def plot_mse(ax, fname, mse, N):
 
     ax.plot(N, mse, color='black', marker='o', markersize=8)
     ax.set_ylabel('MSE', fontsize=12)
-    #ax.set_yticks([0, 0.3, 0.5])
-    ax.set_yticks([0, 3, 5, 7, 10, 13])
+    ax.set_yticks([0, 3])
 
     ax.set_xlabel('N averages', fontsize=8)
-    ticks = [0, 250, 500, 1000, 2000, 3000, 4000]
+    ticks = [0, 200, 400, 600, 800, 1000]
     ax.set_xticks(ticks, labels=[str(t) for t in ticks], fontsize=8)
-    ax.set_xticks([0, 250, 500, 1000, 2000, 3000, 4000])
 
     ax.grid(True, which='both', linestyle='--', alpha=0.5)
 
+    save_mse_to_jpeg(ax, fname, dpi=300)
     #save_mse_to_pdf(ax, fname, dpi=300)
 
 def plot_spectra_with_freq_vals(ax, spectra_corr,  y_top, freq_slice, data_slice):
@@ -1668,13 +1667,8 @@ def plot_stim_PSD(ax, fname, spectra_corr, stimulus, sinus_tone, frequencies, fm
     psd_mean = psds.mean(axis= (0))
 
     # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
-    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
+    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0))
 
-    """
-    max_amp = np.max(spec_amp)
-    if max_amp > 0:
-        spec_amp = spec_amp / max_amp
-    """
     if plot:
         peaks, _ = find_peaks(
             spec_amp,
@@ -1766,12 +1760,8 @@ def plot_stim_PSD_AEG(ax, fname, raw, events, event_dict, plot, save_spectra):
     psd_mean = psds.mean(axis= (0, 1))
 
     # Переводим PSD (В²/Гц) в спектральную амплитуду (мкВ/√Гц)
-    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
-    """
-    max_amp = np.max(spec_amp)
-    if max_amp > 0:
-        spec_amp = spec_amp / max_amp
-    """
+    #spec_amp = np.sqrt(np.maximum(psd_mean, 0.0)) * 1e6
+    spec_amp = np.sqrt(np.maximum(psd_mean, 0.0))
     if plot:
         if cfg.hexagone:
             fig, ax = plt.subplots(figsize=(6, 12))
@@ -1917,33 +1907,34 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         epochs, _, bad_indices, events, event_dict, eeg_registration = import_and_epoch(fname_data, ftype, ch_name,
                                                                                  n_6low, n_7low, label_6, label_7,
                                                                                  tmin, tmax, export=1)
-    sampl_freq_stim, stimulus = wavfile.read(fname_stim)
+    #sampl_freq_stim, stimulus = wavfile.read(fname_stim)
 
-    stimulus_corr = trim_stim(stimulus, ts, sampl_freq_stim)
+    #stimulus_corr = trim_stim(stimulus, ts, sampl_freq_stim)
 
     # 1st row, 1st col — Stimulus
     ax1 = axes[0, 0]
-    stim_padded = plot_stim(stimulus_corr, ax1, tmin, tmax, ts)
+    #stim_padded = plot_stim(stimulus_corr, ax1, tmin, tmax, ts)
 
     ax1.set_title('Stimulus waveform', fontsize=12)
 
     # 1st row, 2d col — Spectral Amplitude of the Stimulus
     ax2 = axes[0, 1]
+    """
     sin_tone = False
     spectra_corr = 1
 
-    plot = 1
-
+    plot = 0
     _, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, spectra_corr, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
                             padding_factor, plot, save_spectra=1)
-    """
     if cfg.hexagone:
-        _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1)
-    """
+        plot = 0
+        _, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=1) 
     ax2.set_title(f'Stimulus spectra', fontsize=12)
 
     # 2d row, 1st col — Grand Average FFR
+    """
     ax3 = axes[1, 0]
+    """
     noise = False
     grand_average, epochs_ffr, snr = compute_GA(epochs, tmin)
 
@@ -1952,11 +1943,13 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     ax3.set_title(f'{ch_label}: FFR averaged ', fontsize=12)
 
     # 2d row, 2d col — Spectral Amplitude FFR + Noise
+    """
     ax4 = axes[1, 1]
+    """
     spectra_corr = 1
     _, _ = plot_noise_PSD(ax4, cfg.fname_edf, spectra_corr, grand_average, cfg.fmin, cfg.fmax, padding_factor, plot, save_spectra=1)
     ax4.set_title(f' {ch_label}: FFR Spectra', fontsize=12)
-
+    """
     ax5 = axes[2, 0]
     ax6 = axes[2, 1]
 
@@ -1964,9 +1957,10 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
     averages = np.arange(cfg.start, N, step)
 
     if cfg.mse:
-        psds_stim, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, 0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
-                                        32, plot=0, save_spectra=0)
-
+        #psds_stim, _, _ = plot_stim_PSD(ax2, cfg.fname_edf, 0, stimulus_corr, sin_tone, [], cfg.fmin, cfg.fmax,
+        #                                32, plot=0, save_spectra=0)
+        plot = 0
+        psds_stim, _ = plot_stim_PSD_AEG(ax2, cfg.fname_edf, raw_aeg, events, event_dict, plot, save_spectra=0)
     for n in averages:
         n_6low_, n_7low_ = [n // 2], [n // 2]
         if cfg.hexagone:
@@ -1982,8 +1976,8 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
                                                                                      label_6, label_7,
                                                                                      tmin, tmax, export=0)
         grand_average, epochs_ffr, snr = compute_GA(epochs, tmin)
-        r, p_val = waveform_correlation(stimulus_corr, grand_average, n, tmin, tmax)
-        plot_waveform_correlation(ax5, r, p_val, n)
+        #r, p_val = waveform_correlation(stimulus_corr, grand_average, n, tmin, tmax)
+        #plot_waveform_correlation(ax5, r, p_val, n)
         if cfg.mse:
             psds_ffr, freqs_ffr = plot_noise_PSD(ax4, cfg.fname_edf,0, grand_average, cfg.fmin, cfg.fmax, 32, plot=0, save_spectra=0)
             mse = compute_mse(psds_ffr, psds_stim, n_avg=n)
@@ -1991,7 +1985,7 @@ def process_plot_filt(axes, N, fname_stim, fname_data, ftype, ch_name, base_path
         else:
             plot_snr(ax6, snr, n)
 
-    ax5.set_title(f'Сorrelation: {ch_label} vs Stim', fontsize=12)
+    #ax5.set_title(f'Сorrelation: {ch_label} vs Stim', fontsize=12)
     if cfg.mse:
         ax6.set_title(f'MSE: {ch_label} vs Stim ({cfg.fmin:g}–{cfg.fmax:g}Hz)', fontsize=12)
     else:
@@ -2379,6 +2373,59 @@ def show_progress(steps, delay, width=20):
         print('.', end='', flush=True)
         time.sleep(delay)
     print('Done!')
+
+def save_mse_to_jpeg(ax, fname, dpi=300, quality=95):
+    """
+    Copies the already drawn MSE plot (lines, ticks, labels, and grid)
+    from the ax subplot and saves it to a JPEG half the size of an A4 page (210 x 148.5 mm).
+    """
+    stem = Path(fname).stem
+    tail = stem.split(']_', 1)[-1] if ']_' in stem else stem
+    fname_jpeg = Path(cfg.output_dir) / f"{tail}_{cfg.operation}_mse.jpg"
+    fname_jpeg.parent.mkdir(parents=True, exist_ok=True)
+
+    # Half of A4 (width 210 mm, height 148.5 mm)
+    fig_half_a4, ax_jpeg = plt.subplots(figsize=(210.0 / 25.4, 148.5 / 25.4), dpi=dpi)
+
+    # Copy plotted lines
+    for line in ax.get_lines():
+        ax_jpeg.plot(
+            line.get_xdata(),
+            line.get_ydata(),
+            color=line.get_color(),
+            linestyle=line.get_linestyle(),
+            linewidth=line.get_linewidth(),
+            marker=line.get_marker(),
+            markersize=line.get_markersize(),
+            alpha=line.get_alpha(),
+            zorder=line.get_zorder(),
+        )
+
+    ax_jpeg.set_xlim(ax.get_xlim())
+    ax_jpeg.set_ylim(ax.get_ylim())
+    ax_jpeg.set_xticks(ax.get_xticks())
+    ax_jpeg.set_yticks(ax.get_yticks())
+    ax_jpeg.set_xlabel(ax.get_xlabel(), fontsize=11)
+    ax_jpeg.set_ylabel(ax.get_ylabel(), fontsize=11)
+    ax_jpeg.tick_params(axis='both', which='both', labelsize=10)
+
+    line1 = f"{cfg.target_node} {cfg.operation} MSE (Фильтр: {cfg.fmin:g}–{cfg.fmax:g}Hz)"
+    line2 = f"{tail}"
+    ax_jpeg.set_title(line1, loc='right', fontsize=10, pad=18)
+    ax_jpeg.set_title(line2, loc='left', fontsize=10, pad=6)
+    ax_jpeg.grid(True, which='both', linestyle='--', alpha=0.5)
+
+    fig_half_a4.tight_layout()
+    fig_half_a4.savefig(
+        fname_jpeg,
+        format='jpeg',
+        dpi=dpi,
+        facecolor='white',
+        pil_kwargs={'quality': quality},
+    )
+    plt.close(fig_half_a4)
+    print(f'Saved MSE -> {fname_jpeg}')
+
 
 def save_mse_to_pdf(ax, fname, dpi=300):
     """

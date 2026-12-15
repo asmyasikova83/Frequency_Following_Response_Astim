@@ -147,8 +147,8 @@ def main():
         padding_factor)
 
     stim_type = fname_stim.stem.split('_')[0].split('\\')[-1]
-    save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subject,
-             n_6low, n_7low, label_6, label_7, n_epochs_clean, args.N, args.TS, args.TP, eeg_registration, events, event_dict)
+    #save_pdf(fig, fname_stim, stim_type, fpath_data, ch_name, preamplifier, subject,
+    #         n_6low, n_7low, label_6, label_7, n_epochs_clean, args.N, args.TS, args.TP, eeg_registration, events, event_dict)
 
 if __name__ == '__main__':
     thread = threading.Thread(target=show_progress, args=(30, 0.5))
