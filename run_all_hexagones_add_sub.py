@@ -178,6 +178,64 @@ def merge_and_open_mse_jpegs(
 
     return merged_path
 
+def merge_jpegs_to_pdf_and_open(
+    output_root: Path,
+    mode_name: str,
+) -> Path | None:
+    """
+    Проходит по всем узлам в output_root / node / mode_name /,
+    собирает все найденные JPEG-файлы в единый многостраничный PDF
+    (по одному графику на страницу) и открывает его.
+    """
+    if not output_root.exists():
+        raise FileNotFoundError(f"Папка с результатами не найдена: {output_root}")
+
+    node_order = list(cfg.RING_STENCILS.keys())
+    nodes = [d.name for d in output_root.iterdir() if d.is_dir() and d.name in cfg.RING_STENCILS]
+    nodes.sort(key=lambda name: node_order.index(name))
+
+    jpeg_paths: list[Path] = []
+    for node in nodes:
+        mode_dir = output_root / node / mode_name
+        if mode_dir.exists():
+            found = sorted(
+                p for p in mode_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in ('.jpg', '.jpeg')
+            )
+            jpeg_paths.extend(found)
+
+    if not jpeg_paths:
+        print(f"[ПРЕДУПРЕЖДЕНИЕ] JPEG-файлы для режима '{mode_name}' не найдены.")
+        return None
+
+    # Загружаем все изображения в RGB (Pillow требует RGB для сохранения в PDF)
+    pages: list[Image.Image] = []
+    for p in jpeg_paths:
+        with Image.open(p) as img:
+            pages.append(img.convert('RGB'))
+
+    pdf_path = output_root / f"ALL_NODES_{mode_name}_mse.pdf"
+
+    # Сохраняем первую страницу и прикрепляем остальные
+    pages[0].save(
+        pdf_path,
+        format='PDF',
+        resolution=300.0,
+        save_all=True,
+        append_images=pages[1:],
+    )
+
+    # Закрываем изображения в памяти
+    for page in pages:
+        page.close()
+
+    print(f"Сводный PDF сохранён ({len(pages)} стр.): {pdf_path}")
+
+    if os.name == 'nt':
+        os.startfile(pdf_path)
+
+    return pdf_path
+
 def run_hexagone_calculations(data_dir: Path | None = None) -> Path:
     """
     Performs sequential calculation runs (addition and subtraction)
@@ -344,12 +402,12 @@ if __name__ == '__main__':
         # Option 1: Full cycle (first run the calculations, then print statistics for the same folder)
         chosen_dir = run_hexagone_calculations()
         print_mse_statistics(chosen_dir)
-        for _, mode_name, _ in MODES_CONFIG:
-            merge_and_open_mse_jpegs(cfg.output_root, mode_name, cols=2)
     else:
         # Option 2: Read and print statistics only without recalculation (uncomment as needed)
         print_mse_statistics()
-
+    for _, mode_name, _ in MODES_CONFIG:
+        #merge_and_open_mse_jpegs(cfg.output_root, mode_name, cols=2)
+        merge_jpegs_to_pdf_and_open(cfg.output_root, mode_name)
     elapsed = time.perf_counter() - start_time
     formatted_time = str(timedelta(seconds=int(elapsed)))
     print(f"\nВремя выполнения: {elapsed:.2f} сек ({formatted_time})")
