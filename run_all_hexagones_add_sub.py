@@ -360,12 +360,13 @@ def run_hexagone_calculations(data_dir: Path | None = None) -> Path:
 
 def print_mse_statistics(data_dir: Path | None = None):
     """
-    Функция 2: Независимо считывает готовые файлы MSE с диска и выводит статистику.
+    Функция 2: Независимо считывает готовые файлы MSE с диска и выводит статистику
+    по возрастанию среднего MSE.
     """
     if data_dir is None:
         data_dir = _select_data_dir()
 
-    # Определяем список узлов из FIF-файлов или из папок внутри output/
+    # Определяем список узлов из папок внутри output/
     output_root = data_dir / 'output'
     cfg.output_root = output_root
     if not output_root.exists():
@@ -375,25 +376,29 @@ def print_mse_statistics(data_dir: Path | None = None):
     nodes = [d.name for d in output_root.iterdir() if d.is_dir() and d.name in cfg.RING_STENCILS]
     nodes.sort(key=lambda name: node_order.index(name))
 
-    all_values = []
-
     for _, mode_name, mse_filename in MODES_CONFIG:
-        mse_dict = {}
+        results = []
 
         for node in nodes:
             mse_path = output_root / node / mode_name / mse_filename
+            if not mse_path.exists():
+                continue
             mean_mse = calc_mean_mse_from_file(mse_path)
-            print(f"\n{'=' * 45}")
-            print(f"Узел {node}: Среднее MSE по всем усреднениям {mean_mse:.3f}")
-            print(f"{'=' * 45}")
+            results.append((node, mean_mse))
+
+        # Сортируем по возрастанию среднего MSE (NaN отправляем в конец списка)
+        results.sort(key=lambda item: (math.isnan(item[1]), item[1]))
 
         print(f"\n{'=' * 45}")
-        print(f"РЕЗУЛЬТАТЫ ОПЕРАЦИИ: {mode_name.upper()}")
+        print(f"РЕЗУЛЬТАТЫ ОПЕРАЦИИ: {mode_name.upper()} (по возрастанию MSE)")
         print(f"{'=' * 45}")
 
+        for node, mean_mse in results:
+            print(f"Узел {node}: Среднее MSE по всем усреднениям {mean_mse:.3f}")
 
 
-full_run = 1
+
+full_run = 0
 
 if __name__ == '__main__':
     start_time = time.perf_counter()
